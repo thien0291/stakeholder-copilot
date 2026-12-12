@@ -15,6 +15,8 @@ Use GitHub's private vulnerability reporting: open this repository's **Security*
 ## In scope
 
 - The local server (`src/server.js`): Host and token checks, headers, request limits
+- The caption endpoint `/api/ingest` (accepts only extension origins or local tools) and the
+  browser extension (`extension/`)
 - How Claude Code is started (`src/claude.js`): allowed tools, prompt handling
 - Prompt injection through transcripts or profiles
 - The offline whiteboard (`whiteboard/index.html`)

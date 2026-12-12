@@ -16,7 +16,18 @@
       <span class="cue-word" id="cue-word">Standing by</span>
     </div>
     <h1 class="brand">stakeholder-copilot</h1>
-    <p class="workspace" id="workspace-name"></p>
+    <button type="button" class="pill" id="meeting-pill" data-state="none" title="Meeting connection">
+      <span class="pill-dot" aria-hidden="true"></span><span id="meeting-text">No meeting connected</span>
+    </button>
+    <button type="button" class="pill" id="project-pill" data-state="none" title="Connected Claude Code project">
+      <span class="pill-dot" aria-hidden="true"></span><span id="project-text">No project</span>
+    </button>
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <button type="button" role="tab" id="tab-live" aria-controls="panel-live" aria-selected="true">Live</button>
+      <button type="button" role="tab" id="tab-prep" aria-controls="panel-prep" aria-selected="false">Prep</button>
+      <button type="button" role="tab" id="tab-debrief" aria-controls="panel-debrief" aria-selected="false">Debrief</button>
+      <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false">Settings</button>
+    </nav>
   </header>
 
   <div class="banner" id="banner" role="alert" hidden>
@@ -24,85 +35,254 @@
     <button type="button" id="recheck">Check again</button>
   </div>
 
-  <section class="room" aria-labelledby="room-label">
-    <h2 class="room-label" id="room-label">In the room</h2>
-    <div class="room-chips" id="room-chips"></div>
+  <!-- Live ------------------------------------------------------------------------------- -->
+  <section class="view" id="panel-live" role="tabpanel" aria-labelledby="tab-live">
+    <section class="room" aria-labelledby="room-label">
+      <h2 class="room-label" id="room-label">In the room</h2>
+      <div class="room-chips" id="room-chips"></div>
+      <div class="newcomers" id="newcomers" hidden>
+        <span class="room-label">New voices</span>
+        <div class="room-chips" id="newcomer-chips"></div>
+      </div>
+    </section>
+    <p class="coach" id="coach" hidden></p>
+
+    <div class="layout">
+      <section class="stage" aria-label="Answer">
+        <article class="card" id="card" data-state="idle" aria-live="polite" aria-busy="false">
+          <header class="card-head">
+            <p class="card-who" id="card-who">No question yet</p>
+            <p class="card-question" id="card-question"></p>
+            <p class="card-activity" id="card-activity"></p>
+          </header>
+          <div class="card-body">
+            <div class="card-empty" id="card-empty">
+              <p>Type what they asked, then press Enter.</p>
+              <p>With an empty box, Enter answers the latest question in the transcript. Turn on automatic answers below to have a card ready before you look.</p>
+            </div>
+            <dl class="card-fields" id="card-fields" hidden>
+              <div class="field field-say"><dt>Say</dt><dd id="f-say"></dd></div>
+              <div class="field"><dt>Why it lands</dt><dd id="f-why"></dd></div>
+              <div class="field"><dt>If they push</dt><dd id="f-push"></dd></div>
+              <div class="field field-source"><dt>Source</dt><dd id="f-source"></dd></div>
+            </dl>
+            <p class="card-raw" id="card-raw" hidden></p>
+            <p class="card-error" id="card-error" hidden></p>
+          </div>
+          <footer class="card-foot">
+            <p class="card-meta" id="card-meta"></p>
+            <span class="card-actions">
+              <button type="button" class="quiet" id="refine" hidden>Refine</button>
+              <button type="button" class="quiet" id="copy-say" hidden>Copy answer</button>
+            </span>
+          </footer>
+        </article>
+
+        <form class="ask" id="ask-form" autocomplete="off">
+          <label class="sr-only" for="question">Question</label>
+          <textarea id="question" rows="2" placeholder="What did they ask? A few words is enough."></textarea>
+          <label class="sr-only" for="hint">Your angle</label>
+          <input id="hint" maxlength="1000" autocomplete="off" placeholder="Your angle (optional): focus on cost, use the v5.5 plan, I think the cause is…">
+          <div class="ask-row">
+            <label class="who">Asked by
+              <select id="who"></select>
+            </label>
+            <label class="check"><input type="checkbox" id="use-transcript" checked> Use the transcript</label>
+            <button type="submit" class="primary" id="ask-button">Ask</button>
+            <button type="button" class="danger" id="stop-button" hidden>Stop</button>
+          </div>
+          <label class="check auto"><input type="checkbox" id="auto-answer"> Answer automatically when someone asks a question</label>
+          <p class="hint">Enter asks, Shift+Enter adds a line, / jumps here, Esc stops.</p>
+        </form>
+      </section>
+
+      <aside class="side">
+        <section class="panel" aria-labelledby="notes-title">
+          <h2 id="notes-title">My notes</h2>
+          <form class="note-form" id="note-form" autocomplete="off">
+            <label class="sr-only" for="note-text">Note</label>
+            <textarea id="note-text" rows="2" placeholder="Your idea or context for Claude. Every answer in this meeting uses it."></textarea>
+            <div class="add-row">
+              <label class="check"><input type="checkbox" id="note-keep"> Keep for future meetings</label>
+              <button type="submit">Add note</button>
+            </div>
+            <p class="add-status" id="note-status" aria-live="polite"></p>
+          </form>
+          <ul class="notes" id="notes"></ul>
+        </section>
+
+        <section class="panel" aria-labelledby="people-title">
+          <div class="panel-head">
+            <h2 id="people-title">People</h2>
+            <button type="button" class="link" id="read-room">Read the room now</button>
+          </div>
+          <p class="panel-note" id="people-note"></p>
+          <p class="panel-note" id="read-status"></p>
+          <div class="people" id="people"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="transcript-title">
+          <div class="panel-head">
+            <h2 id="transcript-title">Transcript</h2>
+            <p class="panel-note" id="transcript-file"></p>
+          </div>
+          <ol class="transcript" id="transcript"></ol>
+          <div class="panel-actions">
+            <button type="button" id="end-debrief">End meeting and debrief</button>
+            <button type="button" class="link" id="new-meeting">Start a new meeting</button>
+          </div>
+          <details class="add">
+            <summary>Add to transcript</summary>
+            <form id="add-form">
+              <label>Speaker
+                <input id="add-speaker" maxlength="60" placeholder="Optional, for example Tom Okafor">
+              </label>
+              <label>What was said
+                <textarea id="add-text" rows="3" placeholder="Paste captions or type what was said"></textarea>
+              </label>
+              <div class="add-row">
+                <button type="submit">Add lines</button>
+                <p class="add-status" id="add-status" aria-live="polite"></p>
+              </div>
+            </form>
+          </details>
+        </section>
+      </aside>
+    </div>
   </section>
 
-  <main class="layout">
-    <section class="stage" aria-label="Answer">
-      <article class="card" id="card" data-state="idle" aria-live="polite" aria-busy="false">
-        <header class="card-head">
-          <p class="card-who" id="card-who">No question yet</p>
-          <p class="card-question" id="card-question"></p>
-          <p class="card-activity" id="card-activity"></p>
-        </header>
-        <div class="card-body">
-          <div class="card-empty" id="card-empty">
-            <p>Type what they asked, then press Enter.</p>
-            <p>If you leave the box empty, Enter answers the latest question in the transcript.</p>
-          </div>
-          <dl class="card-fields" id="card-fields" hidden>
-            <div class="field field-say"><dt>Say</dt><dd id="f-say"></dd></div>
-            <div class="field"><dt>Why it lands</dt><dd id="f-why"></dd></div>
-            <div class="field"><dt>If they push</dt><dd id="f-push"></dd></div>
-            <div class="field field-source"><dt>Source</dt><dd id="f-source"></dd></div>
-          </dl>
-          <p class="card-raw" id="card-raw" hidden></p>
-          <p class="card-error" id="card-error" hidden></p>
+  <!-- Prep ------------------------------------------------------------------------------- -->
+  <section class="view" id="panel-prep" role="tabpanel" aria-labelledby="tab-prep" hidden>
+    <div class="doc-layout">
+      <form class="doc-form" id="prep-form">
+        <h2>Prepare for a meeting</h2>
+        <label>What is the meeting about?
+          <textarea id="prep-details" rows="7" placeholder="Title, goal, agenda, and anything you're worried about"></textarea>
+        </label>
+        <fieldset>
+          <legend>Who is coming</legend>
+          <div class="room-chips" id="prep-people"></div>
+        </fieldset>
+        <div class="actions">
+          <button type="submit" class="primary" id="prep-run">Write the brief</button>
+          <button type="button" class="danger" id="prep-stop" hidden>Stop</button>
         </div>
-        <footer class="card-foot">
-          <p class="card-meta" id="card-meta"></p>
-          <button type="button" class="quiet" id="copy-say" hidden>Copy answer</button>
-        </footer>
-      </article>
-
-      <form class="ask" id="ask-form" autocomplete="off">
-        <label class="sr-only" for="question">Question</label>
-        <textarea id="question" rows="2" placeholder="What did they ask? A few words is enough."></textarea>
-        <div class="ask-row">
-          <label class="who">Asked by
-            <select id="who"></select>
-          </label>
-          <label class="check"><input type="checkbox" id="use-transcript" checked> Use the transcript</label>
-          <button type="submit" class="primary" id="ask-button">Ask</button>
-          <button type="button" class="danger" id="stop-button" hidden>Stop</button>
-        </div>
-        <p class="hint">Enter asks, Shift+Enter adds a line, / jumps here, Esc stops.</p>
+        <p class="hint" id="prep-hint"></p>
       </form>
-    </section>
+      <article class="doc" id="prep-output" aria-live="polite" aria-busy="false">
+        <p class="doc-empty">The brief appears here and is saved in meetings/ of your workspace: likely questions from each person, two-line answers, and the numbers already worked out.</p>
+      </article>
+    </div>
+  </section>
 
-    <aside class="side">
-      <section class="panel" aria-labelledby="people-title">
-        <h2 id="people-title">People</h2>
-        <p class="panel-note" id="people-note"></p>
-        <div class="people" id="people"></div>
-      </section>
-
-      <section class="panel" aria-labelledby="transcript-title">
-        <div class="panel-head">
-          <h2 id="transcript-title">Transcript</h2>
-          <p class="panel-note" id="transcript-file"></p>
+  <!-- Debrief ---------------------------------------------------------------------------- -->
+  <section class="view" id="panel-debrief" role="tabpanel" aria-labelledby="tab-debrief" hidden>
+    <div class="doc-layout">
+      <div class="doc-form">
+        <h2>Debrief and coaching</h2>
+        <p id="debrief-current"></p>
+        <div class="actions">
+          <button type="button" class="primary" id="debrief-live">End this meeting and debrief</button>
         </div>
-        <ol class="transcript" id="transcript"></ol>
-        <details class="add">
-          <summary>Add to transcript</summary>
-          <form id="add-form">
-            <label>Speaker
-              <input id="add-speaker" maxlength="60" placeholder="Optional, for example Tom Okafor">
-            </label>
-            <label>What was said
-              <textarea id="add-text" rows="3" placeholder="Paste captions or type what was said"></textarea>
-            </label>
-            <div class="add-row">
-              <button type="submit">Add lines</button>
-              <p class="add-status" id="add-status" aria-live="polite"></p>
-            </div>
-          </form>
-        </details>
+        <label>Or a saved transcript
+          <select id="debrief-file"></select>
+        </label>
+        <div class="actions">
+          <button type="button" id="debrief-file-run">Debrief this transcript</button>
+          <button type="button" class="danger" id="debrief-stop" hidden>Stop</button>
+        </div>
+        <p class="hint" id="debrief-hint"></p>
+      </div>
+      <article class="doc" id="debrief-output" aria-live="polite" aria-busy="false">
+        <p class="doc-empty">The debrief appears here: decisions, action items, what each person cared about, and coaching on your answers. Profiles and coaching-log.md are updated for next time.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- Settings --------------------------------------------------------------------------- -->
+  <section class="view" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <div class="settings">
+      <section class="setting-group">
+        <h2>Claude Code project</h2>
+        <p id="project-current"></p>
+        <label>Your recent Claude Code projects
+          <select id="project-select"></select>
+        </label>
+        <div class="actions">
+          <button type="button" class="primary" id="project-connect">Connect</button>
+          <button type="button" id="project-disconnect">Disconnect</button>
+        </div>
+        <label>Or any folder
+          <input id="project-path" placeholder="~/code/my-project" spellcheck="false">
+        </label>
+        <div class="actions">
+          <button type="button" id="project-path-connect">Connect this folder</button>
+        </div>
+        <p class="hint">Claude reads the project's files and its CLAUDE.md to answer questions about it. It never changes them.</p>
+        <p class="hint" id="project-status" aria-live="polite"></p>
+        <h3 class="subhead">Project brief</h3>
+        <p id="brief-status" aria-live="polite"></p>
+        <div class="actions">
+          <button type="button" class="primary" id="brief-build">Build project brief</button>
+          <button type="button" class="danger" id="brief-stop" hidden>Stop</button>
+        </div>
+        <p class="hint">Reads the project and your recent Claude Code conversations about it, then writes a short brief that every live answer uses. It takes a few minutes. Rebuild it when the project changes.</p>
       </section>
-    </aside>
-  </main>
+
+      <section class="setting-group">
+        <h2>You in meetings</h2>
+        <label>Your name
+          <input id="set-me" maxlength="60">
+        </label>
+        <label>Other labels for you, separated by commas
+          <input id="set-aliases" placeholder="You, Bạn, your Teams display name">
+        </label>
+        <p class="hint">Google Meet labels your own captions "You". Teams uses your display name, so add it here.</p>
+      </section>
+
+      <section class="setting-group">
+        <h2>Live help</h2>
+        <label class="check"><input type="checkbox" id="set-auto"> Answer automatically when someone asks a question</label>
+        <label class="check"><input type="checkbox" id="set-insights"> Keep a live read of the room</label>
+        <label>Refresh the live read every
+          <span class="inline"><input type="number" id="set-every" min="30" max="900" step="15"> seconds</span>
+        </label>
+        <p class="hint">Each automatic answer or live read is one Claude call on your plan.</p>
+      </section>
+
+      <section class="setting-group">
+        <h2>Models</h2>
+        <label>Live answers <select id="model-ask"></select></label>
+        <label>Live read <select id="model-insights"></select></label>
+        <label>Prep <select id="model-prep"></select></label>
+        <label>Debrief <select id="model-debrief"></select></label>
+        <label>Project brief <select id="model-digest"></select></label>
+      </section>
+
+      <div class="actions settings-actions">
+        <button type="button" class="primary" id="settings-save">Save settings</button>
+        <p class="hint" id="settings-status" aria-live="polite"></p>
+      </div>
+
+      <section class="setting-group">
+        <h2>Browser extension</h2>
+        <p id="ext-status"></p>
+        <ol class="steps">
+          <li>Open <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>).</li>
+          <li>Turn on Developer mode.</li>
+          <li>Choose Load unpacked, then the <code>extension</code> folder of this project.</li>
+          <li>Join Google Meet, or Teams in the browser, and turn on captions.</li>
+        </ol>
+      </section>
+
+      <section class="setting-group">
+        <h2>Claude Code</h2>
+        <p id="claude-status"></p>
+        <p class="hint" id="workspace-path"></p>
+        <div class="actions"><button type="button" id="claude-recheck">Check again</button></div>
+      </section>
+    </div>
+  </section>
 
   <script type="module" src="/app.js"></script>
 </body>

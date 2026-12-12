@@ -12,19 +12,28 @@ Ideas and help are welcome. Open an issue to discuss before large changes.
 - [x] Offline whiteboard of the idea
 - [x] Research, requirements and architecture docs
 
-## v0.2: faster and better ears
+## v0.2: live meetings PoC (this release)
+
+- [x] Browser extension that reads Google Meet and Teams (web) captions with speaker names
+- [x] Live meeting state: partial and final lines, meetings archived automatically
+- [x] Connect a Claude Code project (read-only, with its CLAUDE.md)
+- [x] Automatic answer cards when someone asks a question
+- [x] Live read of the room per person, with a coaching tip
+- [x] Prep and Debrief tabs in the cue card, with new voices turned into profiles
+- [x] Practice Meet and Teams pages (`serve --dev`)
+
+## v0.3: faster and wider
 
 - [ ] Persistent Claude session (`--input-format stream-json`) to skip start-up time on each question
-- [ ] screenpipe adapter: write the live transcript into `live.txt`
-- [ ] Meeting-captions adapter (browser extension or userscript) for Meet, Teams and Zoom
-- [ ] "Question aimed at me" detector that highlights the moment to press Enter
+- [ ] Zoom (web) captions
+- [ ] screenpipe adapter for in-room meetings
+- [ ] Smarter "question aimed at me" detection (names, follow-ups)
 - [ ] Export a brief as a one-page printable card
 
-## v0.3: deeper integration
+## v0.4: deeper integration
 
 - [ ] Claude Code **channel** server: push "question detected" events into a running session that
       already has your project loaded, and reply back to the cue card
-- [ ] Speaker names from a meeting bot's participant list (joinly, Vexa)
 - [ ] Coaching trends chart from `coaching-log.md`
 - [ ] Stakeholder map view (influence × interest) built from profiles
 

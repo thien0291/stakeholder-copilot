@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { initWorkspace, resolveWorkspace } from './workspace.js';
 import { startServer } from './server.js';
 import { cmdAsk, cmdTask } from './commands.js';
@@ -8,7 +9,7 @@ import { runDoctor, printDoctor } from './doctor.js';
 
 const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
-const BOOLEAN_FLAGS = new Set(['demo', 'open', 'help', 'version', 'no-transcript']);
+const BOOLEAN_FLAGS = new Set(['demo', 'open', 'help', 'version', 'no-transcript', 'dev']);
 const VALUE_FLAGS = new Set(['workspace', 'model', 'port', 'who']);
 const SHORT_FLAGS = { h: 'help', v: 'version', w: 'workspace', m: 'model' };
 
@@ -23,6 +24,7 @@ Usage:
   stakeholder-copilot prep <agenda.md | "text">     Write a meeting brief (Opus by default)
   stakeholder-copilot debrief <transcript.txt>      Summary, profile updates and coaching
   stakeholder-copilot doctor                        Check Node, Claude Code, login and workspace
+  stakeholder-copilot extension                     How to install the Meet and Teams caption extension
 
 Options:
   -w, --workspace <folder>  Workspace (default: current folder or $STAKEHOLDER_COPILOT_WORKSPACE)
@@ -30,6 +32,7 @@ Options:
   -h, --help                Show this help
   -v, --version             Show the version
 
+serve --dev also serves fake Meet and Teams pages (/dev/meet, /dev/teams) for testing.
 Inside Claude Code you can also run /prep, /ask and /debrief in the workspace.
 Docs: https://github.com/thien0291/stakeholder-copilot`;
 }
@@ -114,13 +117,14 @@ async function serve(flags) {
   }
   let started;
   try {
-    started = await startServer({ workspace, port });
+    started = await startServer({ workspace, port, dev: Boolean(flags.dev) });
   } catch (err) {
     if (err.code === 'EADDRINUSE') throw new Error(`Port ${port} is busy. Try: --port ${port + 1}`);
     throw err;
   }
   console.log(`Cue card running at ${started.url}`);
   console.log(`Workspace: ${workspace}`);
+  if (flags.dev) console.log(`Test pages: ${started.url}dev/meet and ${started.url}dev/teams`);
   console.log('Press Ctrl+C to stop.');
   if (flags.open) openBrowser(started.url);
   const stop = () => {
@@ -156,6 +160,19 @@ export async function run(argv) {
     case 'debrief': {
       const workspace = await resolveWorkspace(flags.workspace);
       await cmdTask(command, { workspace, parts: rest, model: flags.model });
+      return 0;
+    }
+    case 'extension': {
+      const dir = fileURLToPath(new URL('../extension/', import.meta.url));
+      console.log(`The caption extension is in: ${dir}
+
+Install it once (Chrome, Edge, Brave or Arc):
+  1. Open chrome://extensions (Edge: edge://extensions)
+  2. Turn on "Developer mode"
+  3. Click "Load unpacked" and choose the folder above
+
+Then join a Google Meet or Microsoft Teams call in that browser (Teams: use the web app),
+turn on captions, and keep the cue card running: stakeholder-copilot serve --open`);
       return 0;
     }
     case 'doctor': {

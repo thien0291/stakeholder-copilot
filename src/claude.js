@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 
 export const NOT_FOUND =
   'Claude Code CLI not found. Install it (https://code.claude.com/docs) and sign in with: claude auth login';
@@ -10,21 +11,37 @@ export const TASK_TOOLS = 'Read,Grep,Glob,Edit,Write';
 // faster start-up, and a smaller surface for prompt injection from transcripts.
 const STREAM = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config'];
 
-/** Live answers: read-only tools, few turns. */
-export function askArgs(model) {
-  return [...STREAM, '--model', model, '--tools', ASK_TOOLS, '--allowedTools', ASK_TOOLS, '--max-turns', '6'];
+const addDir = (project) => (project ? ['--add-dir', project] : []);
+
+/**
+ * Live answers: read-only tools. "dontAsk" refuses anything that would need approval, so Claude can
+ * read the workspace and the connected project (--add-dir) but nothing else on disk.
+ * No session files: live calls would otherwise flood the user's Claude Code history.
+ */
+export function askArgs(model, { project } = {}) {
+  return [...STREAM, '--no-session-persistence', '--model', model, '--tools', ASK_TOOLS, '--permission-mode', 'dontAsk', '--max-turns', '10', ...addDir(project)];
 }
 
-/** Prep / debrief: may edit files, but only inside the workspace (the working directory). */
-export function taskArgs(model) {
+/**
+ * Prep / debrief: may edit files, but only inside the workspace. The connected project is readable
+ * through --add-dir; edits there are refused because only workspace edits are allowed.
+ */
+export function taskArgs(model, { workspace = '.', project } = {}) {
+  const ws = path.resolve(workspace);
   return [
     ...STREAM,
     '--model', model,
     '--tools', TASK_TOOLS,
-    '--allowedTools', TASK_TOOLS,
-    '--permission-mode', 'acceptEdits',
+    '--permission-mode', 'dontAsk',
+    '--allowedTools', `Edit(/${ws}/**)`, `Write(/${ws}/**)`,
     '--max-turns', '40',
+    ...addDir(project),
   ];
+}
+
+/** Live read of the room: no tools, a small custom system prompt, one turn. */
+export function insightsArgs(model, systemPrompt) {
+  return [...STREAM, '--no-session-persistence', '--model', model, '--tools', '', '--system-prompt', systemPrompt, '--max-turns', '1'];
 }
 
 /**
@@ -80,7 +97,8 @@ export function createStreamParser(onEvent) {
           type: 'result',
           // Note: Claude Code can report subtype "success" together with is_error: true.
           ok: msg.is_error !== true && (msg.subtype === undefined || msg.subtype === 'success'),
-          text: typeof msg.result === 'string' ? msg.result : '',
+          // Error results carry `errors` instead of `result`.
+          text: typeof msg.result === 'string' ? msg.result : Array.isArray(msg.errors) ? msg.errors.join('\n') : '',
           subtype: msg.subtype ?? null,
           durationMs: msg.duration_ms ?? null,
           costUsd: msg.total_cost_usd ?? null,
@@ -125,7 +143,7 @@ export function createStreamParser(onEvent) {
  * Run Claude Code once. The prompt goes through stdin (never a shell, never the command line).
  * Resolves { aborted, result, code, stderr }; rejects if Claude can't start or returns no result.
  */
-export function runClaude({ cwd, args, input = '', onEvent = () => {}, signal, timeoutMs = 120_000 }) {
+export function runClaude({ cwd, args, input = '', onEvent = () => {}, signal, timeoutMs = 120_000, env = process.env }) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let timer = null;
@@ -142,7 +160,7 @@ export function runClaude({ cwd, args, input = '', onEvent = () => {}, signal, t
     let child;
     try {
       const { command, prefix } = resolveClaudeCommand();
-      child = spawn(command, [...prefix, ...args], { cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      child = spawn(command, [...prefix, ...args], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     } catch (err) {
       finish(reject, err);
       return;

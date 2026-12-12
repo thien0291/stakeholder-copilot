@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "stakeholder-copilot captions",
+  "version": "0.2.0",
+  "description": "Sends live Google Meet and Microsoft Teams captions to your local stakeholder-copilot cue card. Nothing leaves your computer.",
+  "action": {
+    "default_title": "stakeholder-copilot",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": ["storage"],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://meet.google.com/*",
+    "https://teams.microsoft.com/*",
+    "https://teams.live.com/*",
+    "https://teams.cloud.microsoft/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://meet.google.com/*"],
+      "exclude_matches": ["https://meet.google.com/", "https://meet.google.com/landing*"],
+      "js": ["content/captions-core.js", "content/meet.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://teams.microsoft.com/*", "https://teams.live.com/*", "https://teams.cloud.microsoft/*"],
+      "js": ["content/captions-core.js", "content/teams.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

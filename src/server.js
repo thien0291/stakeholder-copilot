@@ -3,19 +3,33 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadConfig } from './config.js';
-import { loadStakeholders, findStakeholder } from './stakeholders.js';
-import { readTail, appendTranscript, parseLine } from './transcript.js';
-import { readSkill, readFactsInline } from './workspace.js';
-import { buildAskInput, today } from './prompts.js';
-import { runClaude, askArgs, checkClaude, checkAuth } from './claude.js';
+import { Copilot } from './copilot.js';
+import { readTail, parseLine } from './transcript.js';
 import { HttpError, friendlyError } from './errors.js';
 
-const UI_DIR = fileURLToPath(new URL('../ui/', import.meta.url));
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+const UI_DIR = path.join(ROOT, 'ui');
+const VERSION = JSON.parse(await fs.readFile(path.join(ROOT, 'package.json'), 'utf8')).version;
+
+const JS = 'text/javascript; charset=utf-8';
+const CSS = 'text/css; charset=utf-8';
+const HTML = 'text/html; charset=utf-8';
 const STATIC = {
-  '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
-  '/style.css': ['style.css', 'text/css; charset=utf-8'],
-  '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
+  '/app.js': ['ui/app.js', JS],
+  '/style.css': ['ui/style.css', CSS],
+  '/favicon.svg': ['ui/favicon.svg', 'image/svg+xml'],
+};
+// Only with `serve --dev`: fake Meet and Teams pages that run the real extension content scripts.
+const DEV_FILES = {
+  '/dev/meet': ['test/mock/meet.html', HTML],
+  '/dev/teams': ['test/mock/teams.html', HTML],
+  '/dev/mock/chrome-shim.js': ['test/mock/chrome-shim.js', JS],
+  '/dev/mock/meet-sim.js': ['test/mock/meet-sim.js', JS],
+  '/dev/mock/teams-sim.js': ['test/mock/teams-sim.js', JS],
+  '/dev/mock/mock.css': ['test/mock/mock.css', CSS],
+  '/dev/extension/captions-core.js': ['extension/content/captions-core.js', JS],
+  '/dev/extension/meet.js': ['extension/content/meet.js', JS],
+  '/dev/extension/teams.js': ['extension/content/teams.js', JS],
 };
 const SECURITY_HEADERS = {
   'Content-Security-Policy':
@@ -25,7 +39,9 @@ const SECURITY_HEADERS = {
   'X-Frame-Options': 'DENY',
   'Cache-Control': 'no-store',
 };
+const EXTENSION_ORIGIN = /^(chrome-extension|extension|moz-extension|safari-web-extension):\/\//;
 const MAX_BODY = 64 * 1024;
+const MAX_INGEST_BODY = 512 * 1024;
 
 function send(res, status, body, type = 'text/plain; charset=utf-8') {
   res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': type });
@@ -34,7 +50,7 @@ function send(res, status, body, type = 'text/plain; charset=utf-8') {
 
 const sendJson = (res, status, data) => send(res, status, JSON.stringify(data), 'application/json; charset=utf-8');
 
-function readJson(req) {
+function readJson(req, limit = MAX_BODY) {
   return new Promise((resolve, reject) => {
     if (!String(req.headers['content-type'] ?? '').includes('application/json')) {
       reject(new HttpError(415, 'Expected application/json'));
@@ -44,7 +60,7 @@ function readJson(req) {
     let size = 0;
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY) {
+      if (size > limit) {
         reject(new HttpError(413, 'Request too large'));
         req.destroy();
       } else chunks.push(chunk);
@@ -67,29 +83,45 @@ function clampInt(value, min, max, fallback) {
   return Number.isInteger(n) ? Math.min(max, Math.max(min, n)) : fallback;
 }
 
-/**
- * Start the cue card server on 127.0.0.1. Every API call needs the per-run token that is embedded
- * in the page, and the Host header must be local (protects against CSRF and DNS rebinding).
- */
-export async function startServer({ workspace, port = 4317, host = '127.0.0.1' }) {
-  const token = crypto.randomBytes(24).toString('hex');
-  let currentAsk = null;
-  let claudeStatus = null;
+function writeEvent(res, event, data) {
+  if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
 
-  const refreshClaudeStatus = async () => {
-    const cli = await checkClaude();
-    if (!cli.ok) return { ok: false, message: cli.message };
-    const auth = await checkAuth();
-    return auth.ok ? { ok: true, version: cli.version, detail: auth.detail } : { ok: false, version: cli.version, message: auth.detail };
-  };
-  const statusReady = refreshClaudeStatus().then(
-    (status) => {
-      claudeStatus = status;
-    },
-    () => {
-      claudeStatus = { ok: false, message: 'Could not check the Claude Code CLI.' };
-    },
-  );
+function openStream(res) {
+  res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+}
+
+/** Stream one job's events back to the requester; stop the job if the page goes away. */
+async function streamJob(res, run, stop) {
+  openStream(res);
+  res.on('close', () => {
+    if (!res.writableFinished) stop();
+  });
+  try {
+    await run((event, data) => writeEvent(res, event, data));
+  } finally {
+    res.end();
+  }
+}
+
+/**
+ * Start the cue card server on 127.0.0.1.
+ * - The page and its API need a per-run token embedded in the page, and a local Host header
+ *   (protects against other websites and DNS rebinding).
+ * - The browser extension posts captions to /api/ingest without the token; only extension origins
+ *   (or local tools that send no Origin) are accepted there.
+ */
+export async function startServer({ workspace, port = 4317, host = '127.0.0.1', dev = false }) {
+  const token = crypto.randomBytes(24).toString('hex');
+  const copilot = await new Copilot({ workspace }).init();
+  const streams = new Set();
+  copilot.on('broadcast', (event, data) => {
+    for (const res of streams) writeEvent(res, event, data);
+  });
+  const keepAlive = setInterval(() => {
+    for (const res of streams) if (!res.writableEnded) res.write(': keep-alive\n\n');
+  }, 20_000);
+  keepAlive.unref?.();
 
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
@@ -107,104 +139,116 @@ export async function startServer({ workspace, port = 4317, host = '127.0.0.1' }
     if (!localHosts.includes(req.headers.host)) return send(res, 403, 'Forbidden: unexpected Host header.');
     const url = new URL(req.url, `http://${req.headers.host}`);
     const route = `${req.method} ${url.pathname}`;
+    const origin = req.headers.origin;
+    const sameOrigin = Boolean(origin) && localHosts.some((h) => origin === `http://${h}`);
 
     if (route === 'GET /' || route === 'GET /index.html') {
       const html = await fs.readFile(path.join(UI_DIR, 'index.html'), 'utf8');
-      return send(res, 200, html.replace('__COPILOT_TOKEN__', token), 'text/html; charset=utf-8');
+      return send(res, 200, html.replace('__COPILOT_TOKEN__', token), HTML);
     }
     if (req.method === 'GET' && STATIC[url.pathname]) {
       const [file, type] = STATIC[url.pathname];
-      return send(res, 200, await fs.readFile(path.join(UI_DIR, file)), type);
+      return send(res, 200, await fs.readFile(path.join(ROOT, file)), type);
     }
+    if (dev && req.method === 'GET' && DEV_FILES[url.pathname]) {
+      const [file, type] = DEV_FILES[url.pathname];
+      return send(res, 200, await fs.readFile(path.join(ROOT, file)), type);
+    }
+
+    // ---- browser extension (no token: the extension can't read the page)
+    if (route === 'GET /api/ping') {
+      const project = await copilot.project();
+      return sendJson(res, 200, {
+        ok: true,
+        app: 'stakeholder-copilot',
+        version: VERSION,
+        workspace: path.basename(copilot.workspace),
+        project: project?.name ?? null,
+        meeting: copilot.live.status().meeting,
+      });
+    }
+    if (route === 'POST /api/ingest') {
+      if (origin && !EXTENSION_ORIGIN.test(origin) && !sameOrigin) {
+        return sendJson(res, 403, { error: 'Only the stakeholder-copilot browser extension can send captions.' });
+      }
+      return sendJson(res, 200, await copilot.live.ingest(await readJson(req, MAX_INGEST_BODY)));
+    }
+
     if (!url.pathname.startsWith('/api/')) return send(res, 404, 'Not found');
 
-    if (req.headers['x-copilot-token'] !== token) return sendJson(res, 401, { error: 'This page is out of date. Reload it.' });
-    const origin = req.headers.origin;
-    if (origin && !localHosts.some((h) => origin === `http://${h}`)) return sendJson(res, 403, { error: 'Cross-origin request blocked.' });
+    // ---- cue card API (same origin + token)
+    const given = req.headers['x-copilot-token'] ?? (route === 'GET /api/events' ? url.searchParams.get('token') : null);
+    if (given !== token) return sendJson(res, 401, { error: 'This page is out of date. Reload it.' });
+    if (origin && !sameOrigin) return sendJson(res, 403, { error: 'Cross-origin request blocked.' });
 
-    const config = await loadConfig(workspace);
-    const transcriptPath = path.resolve(workspace, config.transcriptFile);
-
-    if (route === 'GET /api/state') {
-      if (url.searchParams.get('recheck') === '1') {
-        claudeStatus = await refreshClaudeStatus().catch(() => ({ ok: false, message: 'Could not check the Claude Code CLI.' }));
-      } else {
-        await Promise.race([statusReady, new Promise((r) => setTimeout(r, 1500))]);
+    switch (route) {
+      case 'GET /api/events': {
+        openStream(res);
+        streams.add(res);
+        res.on('close', () => streams.delete(res));
+        writeEvent(res, 'status', copilot.live.status());
+        return undefined;
       }
-      const [people, tail] = await Promise.all([loadStakeholders(workspace), readTail(transcriptPath, 12)]);
-      return sendJson(res, 200, {
-        workspace: path.basename(workspace),
-        me: config.me,
-        models: config.models,
-        stakeholders: people,
-        transcript: { file: config.transcriptFile, exists: tail.exists, total: tail.total, lines: tail.lines.map(parseLine) },
-        claude: claudeStatus,
-      });
+      case 'GET /api/state':
+        return sendJson(res, 200, await copilot.state({ recheck: url.searchParams.get('recheck') === '1' }));
+      case 'GET /api/transcript': {
+        const tail = await readTail(copilot.live.transcriptPath, clampInt(url.searchParams.get('lines'), 1, 200, 12));
+        return sendJson(res, 200, { file: copilot.cfg.transcriptFile, exists: tail.exists, total: tail.total, lines: tail.lines.map(parseLine) });
+      }
+      case 'POST /api/transcript': {
+        const body = await readJson(req);
+        const added = await copilot.addTranscriptText(body.text, body.speaker);
+        if (!added) return sendJson(res, 400, { error: 'Nothing to add.' });
+        return sendJson(res, 200, { added });
+      }
+      case 'POST /api/ask': {
+        const body = await readJson(req);
+        const plan = await copilot.planAsk({ question: text(body.question, 2000), who: text(body.who, 120), useTranscript: body.useTranscript !== false, hint: text(body.hint, 1000) });
+        return streamJob(res, (emit) => copilot.runAsk(plan, emit), () => copilot.stopAsk());
+      }
+      case 'POST /api/ask/stop':
+        copilot.stopAsk();
+        return sendJson(res, 200, { ok: true });
+      case 'POST /api/notes': {
+        const body = await readJson(req);
+        return sendJson(res, 200, await copilot.addNote({ text: body.text, keep: body.keep === true }));
+      }
+      case 'POST /api/insights':
+        return sendJson(res, 200, await copilot.runInsights());
+      case 'GET /api/file':
+        return sendJson(res, 200, await copilot.readWorkspaceFile(url.searchParams.get('path') ?? ''));
+      case 'GET /api/projects':
+        return sendJson(res, 200, { projects: await copilot.listProjects(), current: await copilot.project() });
+      case 'POST /api/project': {
+        const body = await readJson(req);
+        return sendJson(res, 200, { project: await copilot.setProject(text(body.path, 2000)) });
+      }
+      case 'POST /api/settings':
+        return sendJson(res, 200, { settings: await copilot.saveSettings(await readJson(req)) });
+      case 'POST /api/people': {
+        const body = await readJson(req);
+        return sendJson(res, 200, { person: await copilot.addPerson(body.name) });
+      }
+      case 'POST /api/meeting/new': {
+        const body = await readJson(req);
+        return sendJson(res, 200, { archived: await copilot.newMeeting(text(body.title, 160)) });
+      }
+      case 'POST /api/prep':
+      case 'POST /api/debrief': {
+        const kind = route === 'POST /api/prep' ? 'prep' : 'debrief';
+        const plan = await copilot.planTask(kind, await readJson(req));
+        return streamJob(res, (emit) => copilot.runTask(plan, emit), () => copilot.stopTask());
+      }
+      case 'POST /api/project/digest': {
+        const plan = await copilot.planDigest();
+        return streamJob(res, (emit) => copilot.runTask(plan, emit), () => copilot.stopTask());
+      }
+      case 'POST /api/task/stop':
+        copilot.stopTask();
+        return sendJson(res, 200, { ok: true });
+      default:
+        return sendJson(res, 404, { error: 'Unknown endpoint.' });
     }
-    if (route === 'GET /api/transcript') {
-      const tail = await readTail(transcriptPath, clampInt(url.searchParams.get('lines'), 1, 200, 12));
-      return sendJson(res, 200, { file: config.transcriptFile, exists: tail.exists, total: tail.total, lines: tail.lines.map(parseLine) });
-    }
-    if (route === 'POST /api/transcript') {
-      const body = await readJson(req);
-      const added = await appendTranscript(transcriptPath, text(body.text, 20_000), { speaker: text(body.speaker, 60).trim() });
-      if (!added) return sendJson(res, 400, { error: 'Nothing to add.' });
-      return sendJson(res, 200, { added });
-    }
-    if (route === 'POST /api/ask') return handleAsk(req, res, config, transcriptPath);
-    return sendJson(res, 404, { error: 'Unknown endpoint.' });
-  }
-
-  async function handleAsk(req, res, config, transcriptPath) {
-    const body = await readJson(req);
-    const question = text(body.question, 2000);
-    const who = text(body.who, 120);
-    const useTranscript = body.useTranscript !== false;
-    const people = await loadStakeholders(workspace);
-    const person = who ? findStakeholder(people, who) : null;
-    const tail = useTranscript ? await readTail(transcriptPath, config.askTranscriptLines) : { lines: [] };
-    if (!question.trim() && tail.lines.length === 0) {
-      return sendJson(res, 400, { error: 'Type the question. There is no live transcript to read it from.' });
-    }
-    const [skill, facts] = await Promise.all([readSkill(workspace, 'ask'), readFactsInline(workspace)]);
-    const input = buildAskInput({ skill, facts, question, who, person, transcriptLines: tail.lines, me: config.me, today: today() });
-    const model = config.models.ask;
-
-    currentAsk?.abort(); // a new question replaces the one still running
-    const controller = new AbortController();
-    currentAsk = controller;
-
-    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
-    const emit = (event, data) => {
-      if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-    };
-    res.on('close', () => {
-      if (!res.writableFinished) controller.abort(); // the page went away or pressed Stop
-    });
-
-    const started = Date.now();
-    emit('start', { model, who: person?.name ?? (who || null), transcriptLines: tail.lines.length });
-    try {
-      const { aborted, result } = await runClaude({
-        cwd: workspace,
-        args: askArgs(model),
-        input,
-        signal: controller.signal,
-        timeoutMs: 120_000,
-        onEvent: (event) => {
-          if (event.type !== 'result') emit(event.type, event);
-        },
-      });
-      if (aborted) emit('cancelled', {});
-      else if (result?.ok) emit('done', { text: result.text, durationMs: Date.now() - started, costUsd: result.costUsd, turns: result.turns });
-      else emit('error', { message: friendlyError(result?.text || 'Claude did not return an answer.') });
-    } catch (err) {
-      emit('error', { message: friendlyError(err.message) });
-    } finally {
-      if (currentAsk === controller) currentAsk = null;
-      res.end();
-    }
-    return undefined;
   }
 
   await new Promise((resolve, reject) => {
@@ -218,10 +262,13 @@ export async function startServer({ workspace, port = 4317, host = '127.0.0.1' }
   return {
     server,
     token,
+    copilot,
     url: `http://127.0.0.1:${boundPort}/`,
     close: () =>
       new Promise((resolve) => {
-        currentAsk?.abort();
+        clearInterval(keepAlive);
+        copilot.close();
+        for (const res of streams) res.end();
         server.close(() => resolve());
         server.closeAllConnections?.();
       }),

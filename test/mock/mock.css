@@ -1,0 +1,29 @@
+/* Just enough to look like a call. These pages exist only for `serve --dev`. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body.mock {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  background: #1f2124;
+  color: #e8eaed;
+  font: 15px/1.45 system-ui, sans-serif;
+}
+.mock-bar { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; padding: 12px 18px; }
+.mock-bar > span:first-child { font-weight: 600; font-size: 17px; }
+.mock-note { color: #9aa0a6; font-size: 13px; }
+.mock-stage { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; padding: 10px 18px; }
+.tile { display: grid; place-items: center; min-height: 110px; border-radius: 12px; background: #3c4043; color: #bdc1c6; }
+#captions, #caption-host { padding: 10px 18px; }
+.caption-block { display: grid; gap: 2px; margin-bottom: 8px; }
+.who { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; color: #aecbfa; }
+.avatar { width: 18px; height: 18px; border-radius: 50%; background: #5f6368; }
+.words, [data-tid="closed-caption-text"] { font-size: 18px; }
+.fui-ChatMessageCompact { display: grid; gap: 2px; margin-bottom: 8px; }
+[data-tid="author"] { font-weight: 600; font-size: 13px; color: #c7b8ff; }
+.mock-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 18px 16px; background: #202124; }
+.mock-controls button { font: inherit; color: inherit; background: #3c4043; border: 0; border-radius: 999px; padding: 8px 14px; cursor: pointer; }
+.mock-controls button[aria-pressed="true"], [data-tid="closed-captions-button-on"] { background: #8ab4f8 !important; color: #202124 !important; }
+#status { margin: 0; color: #9aa0a6; }
+.google-symbols { font-style: normal; font-size: 13px; }

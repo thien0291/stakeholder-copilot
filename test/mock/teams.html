@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Meeting | Atlas risk review | Microsoft Teams</title>
+  <link rel="stylesheet" href="/dev/mock/mock.css">
+</head>
+<body class="mock teams">
+  <header class="mock-bar">
+    <span>Atlas risk review</span>
+    <span class="mock-note">Mock Microsoft Teams for testing. You are Alex Tran.</span>
+  </header>
+  <main class="mock-stage">
+    <div class="tile">Tom Okafor</div>
+    <div class="tile">Priya Nair</div>
+    <div class="tile">Alex Tran</div>
+  </main>
+  <div id="caption-host"></div>
+  <footer class="mock-controls">
+    <button type="button" id="closed-captions-button" data-tid="closed-captions-button-off">Captions</button>
+    <button type="button" id="hangup-button">Leave</button>
+    <button type="button" id="replay">Replay the conversation</button>
+    <p id="status">Waiting for captions. The extension should switch them on by itself.</p>
+  </footer>
+
+  <script src="/dev/mock/chrome-shim.js"></script>
+  <script src="/dev/mock/teams-sim.js"></script>
+  <script src="/dev/extension/captions-core.js"></script>
+  <script src="/dev/extension/teams.js"></script>
+</body>
+</html>

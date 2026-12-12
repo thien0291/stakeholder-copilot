@@ -35,6 +35,33 @@ flowchart LR
   BRAIN -- "streamed answer" --> srv
 ```
 
+## Live meetings (v0.2)
+
+The browser extension is the default ears for online calls. Its content scripts read the caption
+text and speaker names that Google Meet and Teams (web) already show, and turn in-place edits into
+utterances. Each utterance is sent as partial while it's being spoken, then as final after
+2.5 seconds of silence. The extension's background script posts them to `POST /api/ingest`.
+
+| Piece | File | Job |
+|---|---|---|
+| Caption tracker | `extension/content/captions-core.js` | Partial and final utterances, batching, heartbeat |
+| Meet adapter | `extension/content/meet.js` | Caption region, speaker and text, captions on with "c" |
+| Teams adapter | `extension/content/teams.js` | `data-tid` author and caption text, captions toggle |
+| Live meeting | `src/live.js` | Lines and partials, your own lines, archive on a new meeting, `live.meta.json` |
+| Orchestrator | `src/copilot.js` | Answer cards (typed and automatic), live read, prep, debrief, people, settings, project |
+| Projects | `src/projects.js` | Recent Claude Code projects from `~/.claude.json` |
+| Live read | `src/insights.js` | Small custom system prompt, JSON out, parsed and validated |
+
+The cue card receives everything live over `GET /api/events` (server-sent events).
+
+**The connected project** is passed to Claude as `--add-dir <project>`, with
+`CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` so its CLAUDE.md is loaded. Every call uses
+`--permission-mode dontAsk`:
+
+- Live answers have only Read, Grep and Glob.
+- Prep and debrief are also allowed `Edit(//<workspace>/**)` and `Write(//<workspace>/**)`, so the
+  project stays read-only.
+
 ## The three moments
 
 | Moment | Skill | Model (default) | Tools Claude may use | Output |
