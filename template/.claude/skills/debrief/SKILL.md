@@ -21,6 +21,9 @@ description: After a meeting, turns the transcript into decisions and action ite
    | Question (who) | Answered first? | Words before the point | Number given? | Framed for asker? | Better version |
    |---|---|---|---|---|---|
 
+   If the talk share is given (how much of the meeting I spoke, and my longest stretch without a
+   break), say whether I went on too long, and quote the stretch where I lost the point.
+
    Then write: 2 things I did well, 2 things to change next time, and **one** habit to practise.
 5. **Facts:** if the meeting produced new facts or numbers, update `facts.md` when they were clearly
    stated (mark the meeting as the source). Otherwise list them as suggestions.

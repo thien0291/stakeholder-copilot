@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "stakeholder-copilot captions",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Sends live Google Meet and Microsoft Teams captions to your local stakeholder-copilot cue card. Nothing leaves your computer.",
   "action": {
     "default_title": "stakeholder-copilot",

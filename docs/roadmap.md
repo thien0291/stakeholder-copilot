@@ -2,7 +2,7 @@
 
 Ideas and help are welcome. Open an issue to discuss before large changes.
 
-## v0.1: the honest core (this release)
+## v0.1: the honest core
 
 - [x] Workspace template: `CLAUDE.md` answer rules, `facts.md`, stakeholder profiles, coaching log
 - [x] Skills: `/prep`, `/ask`, `/debrief`
@@ -12,7 +12,7 @@ Ideas and help are welcome. Open an issue to discuss before large changes.
 - [x] Offline whiteboard of the idea
 - [x] Research, requirements and architecture docs
 
-## v0.2: live meetings PoC (this release)
+## v0.2: live meetings PoC
 
 - [x] Browser extension that reads Google Meet and Teams (web) captions with speaker names
 - [x] Live meeting state: partial and final lines, meetings archived automatically
@@ -22,15 +22,24 @@ Ideas and help are welcome. Open an issue to discuss before large changes.
 - [x] Prep and Debrief tabs in the cue card, with new voices turned into profiles
 - [x] Practice Meet and Teams pages (`serve --dev`)
 
-## v0.3: faster and wider
+## v0.3: faster, more tactful, and in the room (this release)
 
-- [ ] Persistent Claude session (`--input-format stream-json`) to skip start-up time on each question
+- [x] Quick answers from what's in the prompt; the project is searched only when needed
+- [x] Answer speed setting (Fastest uses Haiku 4.5 with thinking off)
+- [x] Today's prep brief feeds the live answers
+- [x] Cards framed from the asker's side: what they want to know, and how to say it
+- [x] Wrap-up nudge when I talk too long, with talk share in the debrief
+- [x] Listen in the room (browser speech recognition) for in-person meetings
+
+## v0.4: wider
+
+- [ ] Telling voices apart in the room (speaker diarization), instead of tapping who is speaking
+- [ ] On-device speech recognition, so room audio never leaves the laptop
 - [ ] Zoom (web) captions
-- [ ] screenpipe adapter for in-room meetings
 - [ ] Smarter "question aimed at me" detection (names, follow-ups)
 - [ ] Export a brief as a one-page printable card
 
-## v0.4: deeper integration
+## v0.5: deeper integration
 
 - [ ] Claude Code **channel** server: push "question detected" events into a running session that
       already has your project loaded, and reply back to the cue card

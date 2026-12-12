@@ -139,3 +139,42 @@ test('addLines() stores pasted lines with their speakers', async () => {
   assert.equal(await live.addLines([{ speaker: 'Priya', text: 'Rollback?' }, { speaker: 'Tom', text: '   ' }, { time: '09:30', speaker: 'You', text: 'Tested Monday.' }]), 2);
   assert.deepEqual(live.recentText(), [`[${live.lines[0].time}] Priya: Rollback?`, '[09:30] Me: Tested Monday.']);
 });
+
+test('talk share: my words, my current stretch and my longest one', async () => {
+  const live = new LiveMeeting({ workspace: await tempDir(), resolveSpeaker });
+  const call = meta('meet:/talk');
+  await live.ingest({ ...call, events: [{ id: 't.0', speaker: 'Tom', text: 'How is it going?', final: true }] });
+  await live.ingest({ ...call, events: [{ id: 't.1', speaker: 'You', text: 'one two three four five', final: true }] });
+  await live.ingest({ ...call, events: [{ id: 't.2', speaker: 'You', text: 'six seven eight', final: true }] });
+  assert.equal(live.currentRun(), 8);
+  await live.ingest({ ...call, events: [{ id: 't.3', speaker: 'You', text: 'and nine ten', final: false }] });
+  assert.equal(live.currentRun(), 11, 'what I am saying right now counts too');
+  await live.ingest({ ...call, events: [{ id: 't.4', speaker: 'Tom', text: 'Got it, thanks a lot', final: true }] });
+  const talk = live.talkSummary();
+  assert.equal(talk.myWords, 8);
+  assert.equal(talk.otherWords, 9);
+  assert.equal(talk.longestRun, 8);
+  assert.equal(talk.myRun, 0);
+  assert.equal(talk.myShare, 47);
+});
+
+test('looksLikeQuestion: English questions heard in the room, without a question mark', () => {
+  assert.ok(looksLikeQuestion('how are we doing on the budget'));
+  assert.ok(looksLikeQuestion('can you send me the plan today'));
+  assert.ok(!looksLikeQuestion('Will do.'));
+  assert.ok(!looksLikeQuestion('the plan is ready for review'));
+});
+
+test('lines heard in the room: their own source, and the extension status stays as it was', async () => {
+  const live = new LiveMeeting({ workspace: await tempDir(), resolveSpeaker });
+  await live.ingest({ ...meta('meet:/call'), events: [] }); // a heartbeat from the extension
+  const heard = { id: 'room-1-0-0', speaker: 'Someone in the room', text: 'how are we doing on the budget', final: true };
+  await live.ingest({ platform: 'room', title: 'In-person meeting', meetingKey: 'room:1', inMeeting: true, captionsOn: true, events: [heard] });
+  const status = live.status();
+  assert.equal(status.extension.platform, 'meet');
+  assert.equal(status.room.listening, true);
+  assert.equal(status.meeting.platform, 'room');
+  assert.equal(status.meeting.key, 'room:1');
+  assert.equal(live.lines.at(-1).speaker, 'Someone in the room');
+  assert.equal(live.status(Date.now() + 20_000).room.listening, false, 'not heard for a while: not listening');
+});

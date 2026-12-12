@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0 (2026-12-12): faster, more tactful, and in the room
+
+- Answers start with a quick pass that has no tools and everything in the prompt; the project is
+  searched only when the quick card says "not in my notes", or with **Search the project**
+- Answer speed setting: Balanced (Haiku at low effort, default), Fastest (Haiku 4.5 with thinking
+  off), Thorough
+- Today's prep brief is included in live answers; Vietnamese questions get Vietnamese cards
+- New card: Heard as, They want to know, Say, How to say it, If they push, Source, with a playbook
+  for answering by role (executives, finance, technical leads, clients)
+- Wrap-up nudge after about 75 of my words without a break; talk share shown live and used in the
+  debrief coaching
+- **Listen in the room** for in-person meetings, with "Speaking now" chips; English questions without
+  a question mark are detected
+- Caption lines ending in "?" settle after 1.2 seconds instead of 2.5
+- The unauthenticated `/api/ping` no longer includes the meeting key
+
 ## 0.2.0 (2026-12-12): live meetings PoC
 
 - Browser extension (Chrome, Edge) that reads Google Meet and Teams (web) captions, with speaker

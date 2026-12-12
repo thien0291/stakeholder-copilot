@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { createStreamParser, runClaude, askArgs, taskArgs, insightsArgs, resolveClaudeCommand, checkClaude, checkAuth } from '../src/claude.js';
+import { createStreamParser, runClaude, askArgs, quickArgs, QUICK_SYSTEM_PROMPT, taskArgs, insightsArgs, resolveClaudeCommand, checkClaude, checkAuth } from '../src/claude.js';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-claude.js', import.meta.url));
 const useFake = () => {
@@ -93,7 +93,7 @@ describe('running a fake claude', () => {
     const { result, aborted } = await runClaude({ cwd: process.cwd(), args: askArgs('haiku'), input: 'question', onEvent: (event) => events.push(event) });
     assert.equal(aborted, false);
     assert.equal(result.ok, true);
-    assert.match(result.text, /^\*\*Say:\*\* Yes/);
+    assert.match(result.text, /^\*\*Say:\*\* Yes/m);
     assert.ok(events.some((event) => event.type === 'tool' && event.name === 'Read'));
     assert.equal(events.filter((event) => event.type === 'turn').length, 2);
   });
@@ -101,7 +101,7 @@ describe('running a fake claude', () => {
   test('the prompt reaches the CLI through stdin, and args are passed as-is', async () => {
     process.env.FAKE_CLAUDE_MODE = 'echo';
     const { result } = await runClaude({ cwd: process.cwd(), args: ['-p', '--model', 'opus'], input: 'héllo; $(rm -rf /)' });
-    assert.equal(result.text, 'chars=18;args=-p --model opus;claudemd=');
+    assert.equal(result.text, 'chars=18;args=-p --model opus;thinking=;claudemd=');
     delete process.env.FAKE_CLAUDE_MODE;
   });
 
@@ -142,4 +142,17 @@ describe('running a fake claude', () => {
     assert.deepEqual(await checkClaude(), { ok: true, version: '9.9.9 (fake Claude Code)' });
     assert.deepEqual(await checkAuth(), { ok: true, detail: 'signed in (fake)' });
   });
+});
+
+test('quick answers: no tools, one turn, the short system prompt, and an optional effort', () => {
+  const quick = quickArgs('haiku', { effort: 'low' });
+  assert.equal(quick[quick.indexOf('--tools') + 1], '');
+  assert.equal(quick[quick.indexOf('--system-prompt') + 1], QUICK_SYSTEM_PROMPT);
+  assert.equal(quick[quick.indexOf('--max-turns') + 1], '1');
+  assert.deepEqual(quick.slice(-2), ['--effort', 'low']);
+  assert.ok(!quickArgs('claude-haiku-4-5').includes('--effort'));
+  assert.ok(!quick.includes('--add-dir'), 'the quick pass reads no project files');
+  const deep = askArgs('haiku', { project: '/code/app', effort: 'low' });
+  assert.equal(deep[deep.indexOf('--effort') + 1], 'low');
+  assert.deepEqual(deep.slice(-2), ['--add-dir', '/code/app']);
 });

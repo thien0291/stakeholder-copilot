@@ -18,8 +18,10 @@ const addDir = (project) => (project ? ['--add-dir', project] : []);
  * read the workspace and the connected project (--add-dir) but nothing else on disk.
  * No session files: live calls would otherwise flood the user's Claude Code history.
  */
-export function askArgs(model, { project } = {}) {
-  return [...STREAM, '--no-session-persistence', '--model', model, '--tools', ASK_TOOLS, '--permission-mode', 'dontAsk', '--max-turns', '10', ...addDir(project)];
+const effortArgs = (effort) => (effort ? ['--effort', effort] : []);
+
+export function askArgs(model, { project, effort } = {}) {
+  return [...STREAM, '--no-session-persistence', '--model', model, '--tools', ASK_TOOLS, '--permission-mode', 'dontAsk', '--max-turns', '10', ...effortArgs(effort), ...addDir(project)];
 }
 
 /**
@@ -39,9 +41,17 @@ export function taskArgs(model, { workspace = '.', project } = {}) {
   ];
 }
 
+/** Quick answer card: no tools, a small system prompt, one turn. Answers from what's in the prompt. */
+export const QUICK_SYSTEM_PROMPT =
+  "You write live answer cards for one person in a meeting. Answer only from the information in the user's message. Follow its format exactly, with nothing before or after the card. Write the card straight away, without deliberating or planning first: the person needs it within seconds.";
+
+export function quickArgs(model, { effort } = {}) {
+  return [...STREAM, '--no-session-persistence', '--model', model, '--tools', '', '--system-prompt', QUICK_SYSTEM_PROMPT, '--max-turns', '1', ...effortArgs(effort)];
+}
+
 /** Live read of the room: no tools, a small custom system prompt, one turn. */
-export function insightsArgs(model, systemPrompt) {
-  return [...STREAM, '--no-session-persistence', '--model', model, '--tools', '', '--system-prompt', systemPrompt, '--max-turns', '1'];
+export function insightsArgs(model, systemPrompt, { effort } = {}) {
+  return [...STREAM, '--no-session-persistence', '--model', model, '--tools', '', '--system-prompt', systemPrompt, '--max-turns', '1', ...effortArgs(effort)];
 }
 
 /**

@@ -58,7 +58,8 @@ The cue card receives everything live over `GET /api/events` (server-sent events
 `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` so its CLAUDE.md is loaded. Every call uses
 `--permission-mode dontAsk`:
 
-- Live answers have only Read, Grep and Glob.
+- Live answers start with a quick pass that has no tools at all. Only the project search after it
+  has Read, Grep and Glob.
 - Prep and debrief are also allowed `Edit(//<workspace>/**)` and `Write(//<workspace>/**)`, so the
   project stays read-only.
 
@@ -67,7 +68,7 @@ The cue card receives everything live over `GET /api/events` (server-sent events
 | Moment | Skill | Model (default) | Tools Claude may use | Output |
 |---|---|---|---|---|
 | Before | `/prep` | `opus` | Read, Grep, Glob, Edit, Write (workspace only) | `meetings/YYYY-MM-DD-<slug>-brief.md` |
-| During | `/ask` | `haiku` | Read, Grep, Glob | An answer card in the browser or terminal |
+| During | `/ask` | `haiku` | None in the quick pass; Read, Grep, Glob in the project search | An answer card in the browser or terminal |
 | After | `/debrief` | `opus` | Read, Grep, Glob, Edit, Write (workspace only) | Debrief file, updated profiles, a new `coaching-log.md` row |
 
 All three work in two ways:
@@ -85,15 +86,26 @@ sequenceDiagram
   participant CC as claude -p
   U->>C: types "budget?" (or presses Enter on an empty box)
   C->>S: POST /api/ask (question, who, use transcript)
-  S->>S: load ask skill, facts.md, asker's profile, last N transcript lines
-  S->>CC: prompt via stdin, --tools Read,Grep,Glob, --model haiku
+  S->>S: load ask skill, facts.md, my notes, project brief, today's prep brief,<br/>asker's profile, last N transcript lines
+  S->>CC: quick pass: prompt via stdin, no tools, one turn
   CC-->>S: stream-json events
-  S-->>C: server-sent events: text, tool, done
-  C-->>U: Say / Why it lands / If they push / Source
+  S-->>C: server-sent events: text, done
+  opt the quick card says "not in my notes" (or you press Search the project)
+    S->>CC: project search: --tools Read,Grep,Glob, --add-dir your project
+    CC-->>S: stream-json events
+    S-->>C: deep, text, tool, done
+  end
+  C-->>U: Heard as / They want to know / Say / How to say it / If they push / Source
 ```
 
-To save a round trip, the server puts `facts.md` (if it's short) and the asker's profile highlights
-directly into the prompt. Claude only needs to read a file when the answer isn't there.
+Everything the quick pass needs is already in the prompt, so most answers need one call and no file
+reads. Most of the remaining time is the model thinking before it writes: **Answer speed** in
+Settings picks Haiku at low effort (Balanced), Haiku 4.5 with thinking off (Fastest), or the full
+default (Thorough).
+
+**In the room:** the cue card page itself can listen through the microphone with the browser's
+speech recognition (`SpeechRecognition`), and posts what it hears to `/api/ingest` as platform
+`room`. The browser can't tell voices apart, so you tap who is speaking.
 
 ## Workspace layout
 

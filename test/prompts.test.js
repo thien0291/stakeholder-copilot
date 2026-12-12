@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { looksVietnamese } from '../src/prompts.js';
 import assert from 'node:assert/strict';
 import { buildAskInput, buildTaskInput, today } from '../src/prompts.js';
 import { toProfile } from '../src/stakeholders.js';
@@ -45,4 +46,28 @@ test('debrief input wraps the transcript as data; prep input keeps the details a
 
 test('today() is a local YYYY-MM-DD date', () => {
   assert.equal(today(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
+});
+
+test('quick mode answers from the message only; deep mode searches the project', () => {
+  const project = { name: 'atlas', path: '/code/atlas' };
+  const quick = buildAskInput({ skill: 's', question: 'budget?', project, mode: 'quick', today: '2026-12-12' });
+  assert.match(quick, /Answer only from what is in this message/);
+  assert.match(quick, /not in my notes/);
+  assert.doesNotMatch(quick, /search the project with Grep/);
+  const deep = buildAskInput({ skill: 's', question: 'budget?', project, mode: 'deep', quickAnswer: '**Source:** not in my notes', today: '2026-12-12' });
+  assert.match(deep, /search the project with Grep/);
+  assert.match(deep, /A first answer from the briefs alone didn't have it/);
+});
+
+test("today's prep brief is part of every answer", () => {
+  const input = buildAskInput({ skill: 's', question: 'budget?', prepBrief: '| Tom | Budget? | Yes: $42k of $50k |', today: '2026-12-12' });
+  assert.match(input, /## Today's prep brief/);
+  assert.match(input, /\$42k of \$50k/);
+});
+
+test('a Vietnamese question gets a Vietnamese card', () => {
+  assert.equal(looksVietnamese('Dự án tới đâu rồi?'), true);
+  assert.equal(looksVietnamese('Where are we on the project?'), false);
+  assert.match(buildAskInput({ skill: 's', question: 'Có gì cần AWS giúp không?', heard: true, today: '2026-12-12' }), /write the whole card in Vietnamese/);
+  assert.doesNotMatch(buildAskInput({ skill: 's', question: 'Budget?', today: '2026-12-12' }), /in Vietnamese/);
 });

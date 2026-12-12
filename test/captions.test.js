@@ -121,3 +121,20 @@ test('the sender keeps the newest partial and never replaces a final', () => {
     ],
   ]);
 });
+
+test('a caption ending in "?" is finalized sooner, so its answer starts sooner', () => {
+  let now = 0;
+  const events = [];
+  const tracker = createTracker({ emit: (event) => events.push(event), idleMs: 2500, questionIdleMs: 1200, now: () => now });
+  tracker.update('q', 'Tom', 'Are we inside the budget?');
+  now = 1300;
+  tracker.tick();
+  assert.equal(events.at(-1).final, true, 'a question closes after 1.2 s');
+  tracker.update('s', 'Tom', 'We are inside the budget');
+  now = 2700;
+  tracker.tick();
+  assert.equal(events.at(-1).final, false, 'a statement waits the full 2.5 s');
+  now = 3900;
+  tracker.tick();
+  assert.equal(events.at(-1).final, true);
+});

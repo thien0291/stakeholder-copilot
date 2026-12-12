@@ -2,6 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export const MODEL_CHOICES = ['haiku', 'sonnet', 'opus', 'fable'];
+// fast: Haiku 4.5 with thinking off (first words in ~2 s, simpler answers)
+// balanced: the live model at low effort · thorough: the live model at its default effort
+export const SPEEDS = ['fast', 'balanced', 'thorough'];
 
 export const DEFAULT_CONFIG = Object.freeze({
   me: 'Me',
@@ -13,6 +16,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   autoAnswer: false,
   liveInsights: true,
   insightsEverySeconds: 75,
+  speed: 'balanced',
+  fastModel: 'claude-haiku-4-5',
   models: Object.freeze({ ask: 'haiku', insights: 'haiku', prep: 'opus', debrief: 'opus', digest: 'sonnet' }),
 });
 
@@ -47,6 +52,8 @@ export function normalizeConfig(raw = {}) {
     autoAnswer: input.autoAnswer === true,
     liveInsights: input.liveInsights !== false,
     insightsEverySeconds: int(input.insightsEverySeconds, 30, 900, DEFAULT_CONFIG.insightsEverySeconds),
+    speed: SPEEDS.includes(input.speed) ? input.speed : DEFAULT_CONFIG.speed,
+    fastModel: isValidModel(input.fastModel) ? input.fastModel : DEFAULT_CONFIG.fastModel,
     models,
   };
 }
