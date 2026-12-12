@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { createStreamParser, runClaude, askArgs, taskArgs, resolveClaudeCommand, checkClaude, checkAuth } from '../src/claude.js';
+import { createStreamParser, runClaude, askArgs, taskArgs, insightsArgs, resolveClaudeCommand, checkClaude, checkAuth } from '../src/claude.js';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-claude.js', import.meta.url));
 const useFake = () => {
@@ -40,17 +40,38 @@ test('an error result is not ok, even when its subtype says "success"', () => {
   assert.equal(events[0].ok, false);
 });
 
-test('live answers are read-only; prep and debrief may only edit files', () => {
-  const ask = askArgs('haiku');
+test('live answers are read-only; prep and debrief may edit only the workspace', () => {
+  const ask = askArgs('haiku', { project: '/code/app' });
   assert.ok(ask.includes('-p'));
   assert.ok(ask.includes('--strict-mcp-config'));
+  assert.ok(ask.includes('--no-session-persistence'));
   assert.equal(ask[ask.indexOf('--tools') + 1], 'Read,Grep,Glob');
   assert.equal(ask[ask.indexOf('--model') + 1], 'haiku');
-  assert.ok(!ask.includes('--permission-mode'));
-  const task = taskArgs('opus');
-  assert.equal(task[task.indexOf('--permission-mode') + 1], 'acceptEdits');
+  assert.equal(ask[ask.indexOf('--permission-mode') + 1], 'dontAsk');
+  assert.ok(!ask.includes('--allowedTools'), 'reads outside the workspace and project are refused, not allowed');
+  assert.deepEqual(ask.slice(-2), ['--add-dir', '/code/app']);
+  assert.ok(!askArgs('haiku').includes('--add-dir'));
+
+  const task = taskArgs('opus', { workspace: '/ws', project: '/code/app' });
+  assert.equal(task[task.indexOf('--permission-mode') + 1], 'dontAsk');
   assert.equal(task[task.indexOf('--tools') + 1], 'Read,Grep,Glob,Edit,Write');
+  const allowed = task.indexOf('--allowedTools');
+  assert.deepEqual(task.slice(allowed + 1, allowed + 3), ['Edit(//ws/**)', 'Write(//ws/**)']);
+  assert.deepEqual(task.slice(-2), ['--add-dir', '/code/app']);
   assert.ok(!task.join(' ').includes('Bash'));
+
+  const read = insightsArgs('haiku', 'SYSTEM');
+  assert.equal(read[read.indexOf('--tools') + 1], '');
+  assert.equal(read[read.indexOf('--system-prompt') + 1], 'SYSTEM');
+  assert.equal(read[read.indexOf('--max-turns') + 1], '1');
+});
+
+test('error results carry their messages in "errors"', () => {
+  const events = [];
+  const parser = createStreamParser((event) => events.push(event));
+  parser.push(`${JSON.stringify({ type: 'result', subtype: 'error_max_turns', is_error: true, errors: ['Reached max turns (6)'] })}\n`);
+  assert.equal(events[0].ok, false);
+  assert.equal(events[0].text, 'Reached max turns (6)');
 });
 
 test('the claude command can be overridden', () => {
@@ -80,7 +101,7 @@ describe('running a fake claude', () => {
   test('the prompt reaches the CLI through stdin, and args are passed as-is', async () => {
     process.env.FAKE_CLAUDE_MODE = 'echo';
     const { result } = await runClaude({ cwd: process.cwd(), args: ['-p', '--model', 'opus'], input: 'héllo; $(rm -rf /)' });
-    assert.equal(result.text, 'chars=18;args=-p --model opus');
+    assert.equal(result.text, 'chars=18;args=-p --model opus;claudemd=');
     delete process.env.FAKE_CLAUDE_MODE;
   });
 

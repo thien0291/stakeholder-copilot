@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>stakeholder-copilot</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>stakeholder-copilot</h1>
+
+  <section>
+    <p class="row"><span class="dot" id="server-dot"></span><span id="server-text">Looking for the cue card…</span></p>
+  </section>
+
+  <section>
+    <p class="row"><span class="dot" id="tab-dot"></span><span id="tab-text">Checking this tab…</span></p>
+    <p class="hint" id="tab-hint"></p>
+  </section>
+
+  <button type="button" id="open">Open the cue card</button>
+
+  <details>
+    <summary>Cue card address</summary>
+    <form id="server-form">
+      <input id="server-url" spellcheck="false" aria-label="Cue card address">
+      <button type="submit">Save</button>
+    </form>
+  </details>
+
+  <script src="popup.js"></script>
+</body>
+</html>

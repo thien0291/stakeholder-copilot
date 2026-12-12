@@ -1,10 +1,20 @@
 {
   "me": "Me",
+  "meAliases": [
+    "You",
+    "Bạn"
+  ],
   "transcriptFile": "transcripts/live.txt",
   "askTranscriptLines": 20,
+  "project": "",
+  "autoAnswer": false,
+  "liveInsights": true,
+  "insightsEverySeconds": 75,
   "models": {
     "ask": "haiku",
+    "insights": "haiku",
     "prep": "opus",
-    "debrief": "opus"
+    "debrief": "opus",
+    "digest": "sonnet"
   }
 }

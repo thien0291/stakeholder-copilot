@@ -11,6 +11,12 @@ stakeholder-copilot is built to make you **clearer**, not sneakier. Please use i
   company; some places require **everyone's** consent before recording.
 - This project will not add "undetectable" or screen-share-hiding features.
 
+## The browser extension
+
+The extension reads the captions Google Meet or Teams already shows you and sends them to the cue
+card on `127.0.0.1`, and nowhere else. It doesn't record audio. Everyone in the call can see that
+captions are on, but they can't see that the text is being kept, so tell them.
+
 ## What leaves your machine
 
 When you ask, prep or debrief, the official `claude` CLI sends a prompt to Anthropic under **your**

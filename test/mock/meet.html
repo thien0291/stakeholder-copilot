@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Meet - abc-defg-hij</title>
+  <link rel="stylesheet" href="/dev/mock/mock.css">
+</head>
+<body class="mock meet">
+  <header class="mock-bar">
+    <span class="u6vdEc">Atlas check-in</span>
+    <span class="mock-note">Mock Google Meet for testing. You are <span class="awLEm">Alex Tran</span>.</span>
+  </header>
+  <main class="mock-stage">
+    <div class="tile">Maya Chen</div>
+    <div class="tile">Tom Okafor</div>
+    <div class="tile">Priya Nair</div>
+    <div class="tile">Linh Pham</div>
+  </main>
+
+  <div role="region" tabindex="0" aria-label="Captions" id="captions" hidden>
+    <div class="caption-list">
+      <div class="trailer"></div>
+      <div class="trailer"></div>
+    </div>
+  </div>
+
+  <footer class="mock-controls">
+    <button type="button" id="cc" aria-label="Turn on captions" aria-pressed="false"><i class="google-symbols">closed_caption_off</i></button>
+    <button type="button" aria-label="Leave call"><i class="google-symbols">call_end</i></button>
+    <button type="button" id="replay">Replay the conversation</button>
+    <p id="status">Waiting for captions. The extension should switch them on by itself.</p>
+  </footer>
+
+  <script src="/dev/mock/chrome-shim.js"></script>
+  <script src="/dev/mock/meet-sim.js"></script>
+  <script src="/dev/extension/captions-core.js"></script>
+  <script src="/dev/extension/meet.js"></script>
+</body>
+</html>

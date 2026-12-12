@@ -42,6 +42,7 @@ export function parseFrontMatter(text) {
 function stripComment(value) {
   const v = value.trim();
   if (v.startsWith('"') || v.startsWith("'")) return v;
+  if (v.startsWith('#')) return '';
   return v.replace(/\s+#.*$/, '').trim();
 }
 
@@ -134,6 +135,8 @@ export async function loadStakeholders(workspace) {
 
 export function normalize(value) {
   return String(value ?? '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()

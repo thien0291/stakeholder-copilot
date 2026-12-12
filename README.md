@@ -9,6 +9,21 @@ care about, give the answer first, and get a little better after every meeting.
 > **This is not a cheating tool.** It has no stealth mode and no hidden overlay. Tell people you use an
 > AI note-taker. See [privacy and consent](docs/privacy-and-consent.md).
 
+## New in 0.2: live Google Meet and Teams (PoC)
+
+- **Captions in:** a small browser extension reads the meeting's own captions, with speaker names,
+  from Google Meet and Teams (web) and sends them only to your cue card on `127.0.0.1`.
+- **Your Claude Code project:** connect any project and Claude answers from its files and its
+  `CLAUDE.md`, read-only.
+- **Live help:**
+  - an answer card is ready when someone asks you a question
+  - a live read shows what each person cares about right now, plus a coaching tip
+  - people are added to the room as they speak
+- **Prep and Debrief tabs:** write the brief before the call; after it, end the meeting and get the
+  debrief, with profiles and the coaching log updated.
+
+Setup takes about five minutes: [docs/poc.md](docs/poc.md).
+
 ## Why
 
 Engineers and other builders often get short questions from stakeholders, such as *"Will it fit the
@@ -41,8 +56,8 @@ flowchart LR
 - **Face:** a small web page served only to your own machine (`127.0.0.1`). It talks to Claude only
   through the official `claude` CLI, signed in as you.
 
-More detail: [architecture](docs/architecture.md) · [requirements](docs/requirements.md) ·
-[the research behind it](docs/research.md).
+More detail: [live meetings PoC](docs/poc.md) · [architecture](docs/architecture.md) ·
+[requirements](docs/requirements.md) · [the research behind it](docs/research.md).
 
 ## Quick start
 
@@ -122,6 +137,8 @@ stakeholder-copilot debrief transcripts/2026-12-12-weekly.txt --workspace ~/my-m
 | `prep <file or "text">` | Write a meeting brief to `meetings/` |
 | `debrief <transcript file>` | Summarize, update profiles, coach, log progress |
 | `doctor` | Check Node, Claude Code, login and workspace |
+| `extension` | Where the Meet/Teams caption extension is and how to install it |
+| `serve --dev` | Also serve practice Meet and Teams pages at `/dev/meet` and `/dev/teams` |
 
 Every command takes `--workspace <folder>` (or set `STAKEHOLDER_COPILOT_WORKSPACE`) and
 `--model <name>`. Default models: **Haiku** for live answers, **Opus** for prep and debrief. Change
