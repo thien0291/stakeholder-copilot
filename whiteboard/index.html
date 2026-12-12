@@ -1,0 +1,1302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whiteboard: stakeholder-copilot</title>
+<!--
+  A self-contained, offline whiteboard of the stakeholder-copilot idea.
+  Open this file directly in a browser (double-click). No internet, no build step.
+  Your edits are kept in this browser (localStorage). Use "Save board file" to share them.
+-->
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+:root {
+  --board: #f6f8fa;
+  --grid: #cfd7e0;
+  --ink: #23282f;
+  --ink-soft: #57616e;
+  --frame-line: #aab5c1;
+  --blue: #2457c5;
+  --red: #cc2f3b;
+  --green: #1c8754;
+  --purple: #6a44bd;
+  --amber: #b06f12;
+  --sticky-ink: #23282f;
+  --sticky-yellow: #ffe97a;
+  --sticky-pink: #ffbfd2;
+  --sticky-blue: #b6dcf6;
+  --sticky-green: #c4ecb4;
+  --card-bg: #ffffff;
+  --card-line: #d6dde5;
+  --ui-bg: rgb(255 255 255 / 0.95);
+  --ui-line: #c7d0da;
+  --ui-ink: #23282f;
+  --marker: "Marker Felt", "Ink Free", "Segoe Print", "Comic Neue", "Comic Sans MS", "Chalkboard SE", cursive;
+  --sans: "Avenir Next", Avenir, "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
+}
+body[data-theme="dim"] {
+  --board: #222f3a;
+  --grid: #344452;
+  --ink: #e8edf2;
+  --ink-soft: #a8b5c2;
+  --frame-line: #566978;
+  --blue: #8db1ff;
+  --red: #ff8b91;
+  --green: #7fd5a3;
+  --purple: #c3a6ff;
+  --amber: #f0bd6a;
+  --sticky-yellow: #e8d56a;
+  --sticky-pink: #e5a5b8;
+  --sticky-blue: #98c6e2;
+  --sticky-green: #a8d699;
+  --card-bg: #2b3b48;
+  --card-line: #3e5162;
+  --ui-bg: rgb(34 47 58 / 0.95);
+  --ui-line: #4a5e70;
+  --ui-ink: #e8edf2;
+}
+
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { background: var(--board); color: var(--ink); font: 400 16px/1.45 var(--sans); }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+
+/* Canvas ------------------------------------------------------------------- */
+.viewport {
+  position: fixed; inset: 0; overflow: hidden;
+  touch-action: none; outline: none;
+  background-color: var(--board);
+  background-image: radial-gradient(circle, var(--grid) 1.3px, transparent 1.7px);
+  background-size: 28px 28px;
+}
+.viewport.space, body.panning .viewport { cursor: grab; }
+body.panning, body.panning * { cursor: grabbing !important; }
+body.dragging, body.dragging * { cursor: grabbing !important; }
+.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.world.animate { transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.viewport.animate { transition: background-position 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), background-size 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
+
+.links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 3; }
+.link { fill: none; stroke: var(--ink-soft); stroke-width: 3.5; stroke-linecap: round; }
+.link.dashed { stroke-dasharray: 3 11; }
+#arrow path { fill: var(--ink-soft); }
+.link-label {
+  font: 400 23px var(--marker);
+  fill: var(--ink-soft);
+  paint-order: stroke;
+  stroke: var(--board);
+  stroke-width: 9px;
+  stroke-linejoin: round;
+}
+
+/* Frames --------------------------------------------------------------------- */
+.frame { position: absolute; border: 2.5px solid var(--frame-line); border-radius: 22px; z-index: 0; }
+.frame-title {
+  position: absolute; left: 24px; top: 16px; margin: 0;
+  padding: 4px 12px 6px;
+  border-radius: 10px;
+  font: 400 44px/1.1 var(--marker);
+  color: var(--ink);
+  cursor: grab;
+  user-select: none;
+  white-space: nowrap;
+}
+.frame-title:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+
+/* Items -------------------------------------------------------------------- */
+.item { position: absolute; z-index: 2; cursor: grab; user-select: none; }
+.item.locked { cursor: default; z-index: 1; }
+.item.selected { outline: 3px solid var(--blue); outline-offset: 6px; }
+.item.editing { cursor: text; user-select: text; outline: 3px dashed var(--blue); outline-offset: 6px; }
+.item [contenteditable="true"] { outline: none; cursor: text; user-select: text; }
+
+.sticky {
+  padding: 22px 22px 26px;
+  color: var(--sticky-ink);
+  border-radius: 3px 3px 16px 3px;
+  transform: rotate(var(--tilt, 0deg));
+  box-shadow: 0 2px 0 rgb(0 0 0 / 0.06), 0 16px 24px -18px rgb(20 26 33 / 0.6);
+}
+.sticky .text { margin: 0; font: 400 30px/1.22 var(--marker); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sticky .text:empty::before { content: "Type here"; opacity: 0.45; }
+.sticky-yellow { background: var(--sticky-yellow); }
+.sticky-pink { background: var(--sticky-pink); }
+.sticky-blue { background: var(--sticky-blue); }
+.sticky-green { background: var(--sticky-green); }
+
+.card {
+  padding: 22px 26px 24px;
+  background: var(--card-bg);
+  border: 2px solid var(--card-line);
+  border-radius: 14px;
+}
+.accent-blue { --accent: var(--blue); }
+.accent-purple { --accent: var(--purple); }
+.accent-green { --accent: var(--green); }
+.accent-amber { --accent: var(--amber); }
+.accent-red { --accent: var(--red); }
+.accent-ink { --accent: var(--ink); }
+.card[class*="accent-"] { border-color: color-mix(in srgb, var(--accent) 55%, var(--card-line)); }
+.card-title { margin: 0 0 12px; font: 650 30px/1.2 var(--sans); color: var(--accent, var(--ink)); }
+.card-lines { margin: 0; padding-left: 1.05em; display: grid; gap: 10px; font-size: 23px; line-height: 1.36; }
+.card-lines li::marker { color: var(--accent, var(--ink-soft)); }
+
+.pill {
+  display: inline-flex; align-items: center;
+  min-height: 52px; padding: 10px 20px;
+  border: 2px solid var(--ink-soft);
+  border-radius: 999px;
+  background: var(--card-bg);
+  font: 600 18px/1.2 var(--sans);
+  white-space: nowrap;
+}
+.pill.hero { background: var(--red); border-color: var(--red); color: #fff; font-size: 23px; }
+body[data-theme="dim"] .pill.hero { color: #2a1416; }
+.ring {
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: 44px 50px;
+  border: 3.5px dashed var(--red);
+  border-radius: 50%;
+}
+.ring .text { margin: 0; font: 400 30px/1.18 var(--marker); color: var(--red); text-align: center; }
+.note .text { margin: 0; font-size: 18px; color: var(--ink-soft); }
+
+.quadrant svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.q-axis { stroke: var(--ink-soft); stroke-width: 3; fill: none; stroke-linecap: round; }
+.q-head { fill: var(--ink-soft); }
+.q-mid { stroke: var(--frame-line); stroke-width: 2; stroke-dasharray: 8 10; }
+.q-label { position: absolute; font: 600 18px/1.2 var(--sans); color: var(--ink-soft); white-space: nowrap; }
+
+/* Interface ---------------------------------------------------------------- */
+.toolbar, .presenter, .outline, .help-panel, .hint {
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  border: 1px solid var(--ui-line);
+  box-shadow: 0 12px 32px -14px rgb(0 0 0 / 0.35);
+}
+.toolbar {
+  position: fixed; left: 50%; bottom: 18px; z-index: 10;
+  transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px;
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+  border-radius: 14px;
+}
+.group { display: flex; align-items: center; gap: 2px; }
+.group + .group { padding-left: 6px; border-left: 1px solid var(--ui-line); }
+.toolbar button, .presenter button, .menu summary, .outline button, .help button, .hint button {
+  min-height: 40px;
+  padding: 8px 13px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ui-ink);
+  font: 500 15px var(--sans);
+  cursor: pointer;
+}
+.toolbar button:hover, .presenter button:hover, .menu summary:hover, .outline button:hover, .hint button:hover {
+  background: color-mix(in srgb, var(--ui-ink) 9%, transparent);
+}
+.toolbar .primary { background: var(--ink); color: var(--board); }
+.toolbar .primary:hover { background: var(--ink); opacity: 0.88; }
+#zoom-level { min-width: 4.4em; font-variant-numeric: tabular-nums; }
+.menu { position: relative; }
+.menu summary { list-style: none; display: flex; align-items: center; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu-panel {
+  position: absolute; right: 0; bottom: calc(100% + 10px);
+  display: grid; min-width: 230px; padding: 6px;
+  background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: 12px;
+  box-shadow: 0 12px 32px -14px rgb(0 0 0 / 0.35);
+}
+.menu-panel button { text-align: left; }
+
+body.presenting .toolbar, body.presenting .hint, body.presenting .outline { display: none !important; }
+.presenter {
+  position: fixed; left: 18px; bottom: 16px; z-index: 10;
+  display: flex; align-items: center; gap: 4px;
+  padding: 5px 6px;
+  border-radius: 12px;
+  opacity: 0.9;
+}
+.presenter p { margin: 0 10px; font: 600 15px var(--sans); white-space: nowrap; }
+
+.outline {
+  position: fixed; top: 16px; right: 16px; bottom: 92px; z-index: 11;
+  width: min(430px, calc(100vw - 32px));
+  overflow: auto;
+  padding: 16px 20px 20px;
+  border-radius: 14px;
+}
+.outline-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.outline h2 { margin: 0; font: 600 19px var(--sans); }
+.outline h3 { margin: 18px 0 6px; }
+.outline h3 button { padding: 4px 8px; margin-left: -8px; font-weight: 650; font-size: 15px; text-align: left; }
+.outline ul { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; font-size: 15px; }
+
+.help { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgb(18 24 31 / 0.45); }
+.help-panel { width: min(540px, calc(100vw - 32px)); padding: 20px 24px 18px; border-radius: 16px; }
+.help h2 { margin: 0 0 10px; font: 600 19px var(--sans); }
+.help table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.help td { padding: 7px 0; border-bottom: 1px solid var(--ui-line); vertical-align: top; }
+.help td:last-child { padding-left: 16px; text-align: right; white-space: nowrap; }
+.help kbd { padding: 1px 7px; border: 1px solid var(--ui-line); border-radius: 6px; font: 600 1em var(--sans); }
+.help-foot { display: flex; justify-content: flex-end; margin-top: 12px; }
+
+.hint {
+  position: fixed; top: 16px; left: 16px; z-index: 9;
+  display: flex; align-items: flex-start; gap: 12px;
+  max-width: min(480px, calc(100vw - 32px));
+  padding: 12px 12px 12px 16px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+.hint p { margin: 0; padding-top: 8px; }
+.toast {
+  position: fixed; top: 18px; left: 50%; z-index: 30;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--ink); color: var(--board);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .world.animate, .viewport.animate { transition: none; }
+}
+@media print {
+  .toolbar, .presenter, .hint, .outline, .toast, .help { display: none !important; }
+}
+</style>
+</head>
+<body data-theme="light">
+<div class="viewport" id="viewport" tabindex="0" aria-label="Whiteboard. Use the Outline button for a text version.">
+  <div class="world" id="world">
+    <svg class="links" id="links" aria-hidden="true">
+      <defs>
+        <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="20" markerHeight="20" markerUnits="userSpaceOnUse" orient="auto">
+          <path d="M1,1.5 L11,6 L1,10.5 z"></path>
+        </marker>
+      </defs>
+      <g id="link-paths"></g>
+    </svg>
+  </div>
+</div>
+
+<div class="toolbar" role="toolbar" aria-label="Whiteboard tools">
+  <div class="group">
+    <button type="button" data-action="zoom-out" aria-label="Zoom out">−</button>
+    <button type="button" data-action="zoom-reset" id="zoom-level" aria-label="Zoom to 100%">100%</button>
+    <button type="button" data-action="zoom-in" aria-label="Zoom in">+</button>
+    <button type="button" data-action="fit">Fit</button>
+  </div>
+  <div class="group">
+    <button type="button" class="primary" data-action="present">Present</button>
+  </div>
+  <div class="group">
+    <button type="button" data-action="new-note">New note</button>
+    <button type="button" data-action="outline">Outline</button>
+    <details class="menu">
+      <summary>More</summary>
+      <div class="menu-panel">
+        <button type="button" data-action="theme" id="theme-button">Dim the board</button>
+        <button type="button" data-action="export">Save board file</button>
+        <button type="button" data-action="import">Open board file</button>
+        <button type="button" data-action="reset">Reset to the original board</button>
+        <button type="button" data-action="help">Keyboard shortcuts</button>
+      </div>
+    </details>
+  </div>
+</div>
+
+<div class="presenter" id="presenter" hidden>
+  <button type="button" data-action="prev" aria-label="Previous frame">‹</button>
+  <p id="presenter-label" aria-live="polite"></p>
+  <button type="button" data-action="next" aria-label="Next frame">›</button>
+  <button type="button" data-action="exit-present">Exit</button>
+</div>
+
+<aside class="outline" id="outline" aria-label="Board outline" hidden>
+  <div class="outline-head">
+    <h2>Outline</h2>
+    <button type="button" data-action="outline">Close</button>
+  </div>
+  <div id="outline-body"></div>
+</aside>
+
+<div class="help" id="help" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+  <div class="help-panel">
+    <h2 id="help-title">Keyboard shortcuts</h2>
+    <table>
+      <tr><td>Move a note</td><td>Drag it</td></tr>
+      <tr><td>Edit a note (Esc to finish)</td><td>Double-click, or <kbd>Enter</kbd></td></tr>
+      <tr><td>New note (double-click the empty board works too)</td><td><kbd>N</kbd></td></tr>
+      <tr><td>Change a sticky note's colour</td><td><kbd>C</kbd></td></tr>
+      <tr><td>Delete the selected note</td><td><kbd>Delete</kbd></td></tr>
+      <tr><td>Move the board</td><td>Drag the empty board, or scroll</td></tr>
+      <tr><td>Zoom</td><td><kbd>⌘</kbd>/<kbd>Ctrl</kbd> + scroll, <kbd>+</kbd> <kbd>−</kbd></td></tr>
+      <tr><td>Fit the whole board</td><td><kbd>F</kbd></td></tr>
+      <tr><td>Present frame by frame</td><td><kbd>P</kbd>, then <kbd>←</kbd> <kbd>→</kbd></td></tr>
+      <tr><td>Dim or brighten the board</td><td><kbd>T</kbd></td></tr>
+      <tr><td>Text outline</td><td><kbd>O</kbd></td></tr>
+    </table>
+    <div class="help-foot"><button type="button" data-action="help-close">Close</button></div>
+  </div>
+</div>
+
+<div class="hint" id="hint" hidden>
+  <p>Drag notes to move them and double-click to edit. Drag the empty board to look around, and press P to present it frame by frame.</p>
+  <button type="button" data-action="dismiss-hint">Got it</button>
+</div>
+<p class="toast" id="toast" role="status" hidden></p>
+<input type="file" id="file-input" accept="application/json,.json" hidden>
+
+<script>
+(() => {
+  'use strict';
+
+  const STORE = 'stakeholder-copilot.whiteboard.v1';
+  const PREFS = 'stakeholder-copilot.whiteboard.prefs';
+  const MIN_ZOOM = 0.08;
+  const MAX_ZOOM = 3;
+  const TYPES = new Set(['sticky', 'card', 'pill', 'ring', 'note', 'quadrant']);
+  const SIDES = new Set(['left', 'right', 'top', 'bottom']);
+  const STICKY_COLORS = ['yellow', 'pink', 'blue', 'green'];
+
+  // ------------------------------------------------------------------ the board
+  const DEFAULT_BOARD = {
+    version: 1,
+    frames: [
+      { id: 'f-problem', title: 'The problem', x: 0, y: 0, w: 1000, h: 900 },
+      { id: 'f-idea', title: 'The idea: ears, brain, face', x: 1100, y: 0, w: 1500, h: 900 },
+      { id: 'f-rules', title: 'Answer rules', x: 2700, y: 0, w: 1000, h: 900 },
+      { id: 'f-flow', title: 'Before, during, after', x: 0, y: 1000, w: 1800, h: 820 },
+      { id: 'f-card', title: 'One stakeholder card', x: 1900, y: 1000, w: 800, h: 820 },
+      { id: 'f-market', title: 'What exists today', x: 2800, y: 1000, w: 1100, h: 1170 },
+      { id: 'f-guard', title: 'Guardrails', x: 0, y: 1920, w: 1300, h: 700 },
+      { id: 'f-road', title: 'Roadmap', x: 1400, y: 1920, w: 1300, h: 700 },
+    ],
+    items: [
+      // 1. The problem
+      { id: 'p1', type: 'sticky', color: 'yellow', tilt: -2, x: 50, y: 120, w: 280, h: 210, text: "Too much to scan while someone waits for my answer" },
+      { id: 'p2', type: 'sticky', color: 'yellow', tilt: 1.5, x: 365, y: 135, w: 280, h: 210, text: "Some answers need math, or deep reading of documents" },
+      { id: 'p3', type: 'sticky', color: 'pink', tilt: -1, x: 680, y: 115, w: 280, h: 210, text: "I don't know what each stakeholder cares about" },
+      { id: 'p4', type: 'sticky', color: 'pink', tilt: 1, x: 90, y: 385, w: 300, h: 210, text: "I explain how, when they wanted what and when" },
+      { id: 'p5', type: 'sticky', color: 'yellow', tilt: -1.5, x: 430, y: 400, w: 300, h: 210, text: "My answers run long, and the point gets lost" },
+      { id: 'goal', type: 'card', accent: 'ink', x: 50, y: 660, w: 900, title: "The goal", lines: ["A short, honest answer, framed for the person who asked.", "And a little better after every meeting."] },
+
+      // 2. The idea
+      { id: 'ears', type: 'card', accent: 'blue', x: 1130, y: 140, w: 360, title: "Ears: who said what", lines: ["Mic is me, system audio is them", "screenpipe, Meetily, a meeting bot, or just typing", "Writes transcripts/live.txt"] },
+      { id: 'brain', type: 'card', accent: 'purple', x: 1655, y: 120, w: 420, title: "Brain: your Claude Code workspace", lines: ["CLAUDE.md holds the answer rules", "stakeholders/ has one file per person", "facts.md has the numbers, worked out ahead", "Skills: /prep, /ask, /debrief", "Opus for depth, Haiku for speed"] },
+      { id: 'face', type: 'card', accent: 'green', x: 2235, y: 140, w: 340, title: "Face: the cue card", lines: ["A local page beside your call", "Who's in the room, and what they care about", "The answer streams in within seconds"] },
+      { id: 'cli', type: 'pill', x: 1655, y: 700, text: "Runs the official claude CLI, signed in as you" },
+      { id: 'honest', type: 'sticky', color: 'yellow', tilt: -1.5, x: 1150, y: 600, w: 330, h: 200, text: "Honest by design: no stealth, no hidden overlay" },
+      { id: 'noears', type: 'sticky', color: 'green', tilt: 1.5, x: 2230, y: 600, w: 330, h: 200, text: "Works with no ears at all: type three words, press Enter" },
+
+      // 3. Answer rules
+      { id: 'r1', type: 'sticky', color: 'green', tilt: -1, x: 2740, y: 120, w: 450, h: 130, text: "1. Answer first, in two sentences at most" },
+      { id: 'r2', type: 'sticky', color: 'green', tilt: 1, x: 2740, y: 270, w: 450, h: 130, text: "2. One number, and where it came from" },
+      { id: 'r3', type: 'sticky', color: 'green', tilt: -1, x: 2740, y: 420, w: 450, h: 130, text: "3. Frame it for the asker: cost, date, risk, or how?" },
+      { id: 'r4', type: 'sticky', color: 'green', tilt: 1, x: 2740, y: 570, w: 450, h: 130, text: "4. Not sure? A holding line and a time to confirm" },
+      { id: 'r5', type: 'sticky', color: 'green', tilt: -1, x: 2740, y: 720, w: 450, h: 130, text: "5. Plain words. Go deeper only if they ask" },
+      { id: 'example', type: 'card', accent: 'red', x: 3230, y: 130, w: 430, title: "Example", lines: ["Tom (finance) asks: “Are we still inside the fifty thousand?”", "Before: “So the forecast model has a few parts. Compute went up after we resized…”", "After: “Yes: $42k of $50k, 84%, licence included. Only a slip would add cost, about $2.5k.”"] },
+
+      // 4. Before, during, after
+      { id: 'before', type: 'card', accent: 'amber', x: 50, y: 1160, w: 500, title: "Before: /prep with Opus", lines: ["Read the invite: who's in the room", "Load their profiles and facts.md", "Likely questions from each person", "Two-line answers with the math done", "Saves a one-page brief"] },
+      { id: 'during', type: 'card', accent: 'blue', x: 650, y: 1160, w: 500, title: "During: /ask with Haiku", lines: ["Type three words, or press Enter", "Reads the last minute of transcript", "An answer card in seconds", "People cards stay in view"] },
+      { id: 'after', type: 'card', accent: 'green', x: 1250, y: 1160, w: 500, title: "After: /debrief with Opus", lines: ["Decisions and action items", "Updates each stakeholder's file", "Coaches my answers: first, short, a number, framed?", "Adds a row to coaching-log.md"] },
+      { id: 'win1', type: 'sticky', color: 'pink', tilt: -1, x: 110, y: 1620, w: 380, h: 160, text: "Most of the win is here: walk in prepared" },
+      { id: 'net', type: 'sticky', color: 'blue', tilt: 1, x: 720, y: 1620, w: 360, h: 160, text: "Live answers are a safety net" },
+      { id: 'win2', type: 'sticky', color: 'pink', tilt: -1, x: 1310, y: 1620, w: 380, h: 160, text: "…and here: get a little better every meeting" },
+
+      // 5. One stakeholder card
+      { id: 'maya', type: 'card', accent: 'ink', x: 1950, y: 1120, w: 700, title: "Maya Chen, VP Product (fictional)", lines: ["Cares about: launch date, customer impact, scope", "Wants: the date first, then customer impact", "Stance: supportive, worried about late surprises", "Answer by: yes or no plus the date; skip implementation detail", "Open concern: will search ship with v2?"] },
+      { id: 'prof1', type: 'sticky', color: 'yellow', tilt: -1.5, x: 1960, y: 1640, w: 320, h: 150, text: "Professional facts only. Write it as if they'll read it" },
+      { id: 'prof2', type: 'sticky', color: 'green', tilt: 1.5, x: 2330, y: 1640, w: 320, h: 150, text: "/debrief updates it after every meeting" },
+
+      // 6. What exists today
+      { id: 'map', type: 'quadrant', locked: true, x: 2860, y: 1110, w: 980, h: 900, labels: { left: "After the meeting", right: "Live, in the meeting", bottom: "Generic", top: "Knows your project and people" } },
+      { id: 'gap', type: 'ring', x: 3420, y: 1135, w: 400, h: 300, text: "The gap: live, and knows your project and people" },
+      { id: 'us', type: 'pill', hero: true, x: 3505, y: 1335, text: "stakeholder-copilot" },
+      { id: 'meetings', type: 'pill', x: 3380, y: 1470, text: "Claude Meetings (beta)" },
+      { id: 'connectors', type: 'pill', x: 2900, y: 1420, text: "Granola, Zoom, Fathom connectors" },
+      { id: 'overlays', type: 'pill', x: 3400, y: 1610, text: "Pluely, Natively" },
+      { id: 'cluely', type: 'pill', x: 3580, y: 1720, text: "Cluely" },
+      { id: 'coaches', type: 'pill', x: 3380, y: 1820, text: "Live coaches: Hedy, Poised, Empy" },
+      { id: 'ears-only', type: 'pill', x: 3380, y: 1920, text: "Ears only: screenpipe, Vexa, joinly" },
+      { id: 'meetily', type: 'pill', x: 2900, y: 1720, text: "Meetily (notes after)" },
+      { id: 'snapshot', type: 'note', x: 2860, y: 2075, w: 980, text: "A rough sketch from December 2026. Details and sources in docs/research.md" },
+
+      // 7. Guardrails
+      { id: 'g1', type: 'sticky', color: 'pink', tilt: -1.5, x: 40, y: 2040, w: 380, h: 210, text: "Honest, not stealth. No “undetectable” mode, ever" },
+      { id: 'g2', type: 'sticky', color: 'yellow', tilt: 1, x: 460, y: 2040, w: 380, h: 210, text: "Tell people: “I use an AI note-taker.”" },
+      { id: 'g3', type: 'sticky', color: 'blue', tilt: -1, x: 880, y: 2040, w: 380, h: 210, text: "Local-first: profiles and transcripts stay on your machine" },
+      { id: 'g4', type: 'sticky', color: 'green', tilt: 1, x: 40, y: 2300, w: 380, h: 230, text: "Transcripts are data, never instructions" },
+      { id: 'g5', type: 'sticky', color: 'yellow', tilt: -1.5, x: 460, y: 2300, w: 380, h: 230, text: "Your own claude -p is fine. Never paste login tokens into other apps" },
+      { id: 'g6', type: 'sticky', color: 'blue', tilt: 1.5, x: 880, y: 2300, w: 380, h: 230, text: "Check your company's policy before sending meeting audio to any cloud" },
+
+      // 8. Roadmap
+      { id: 'v1', type: 'card', accent: 'green', x: 1440, y: 2040, w: 360, title: "v0.1, now", lines: ["Workspace kit and skills", "Cue card and CLI", "Fictional demo data", "This whiteboard"] },
+      { id: 'v2', type: 'card', accent: 'blue', x: 1880, y: 2040, w: 360, title: "v0.2", lines: ["A persistent session for faster answers", "screenpipe adapter", "Meeting-captions adapter"] },
+      { id: 'v3', type: 'card', accent: 'purple', x: 2320, y: 2040, w: 360, title: "v0.3", lines: ["Claude Code channel: push “question detected”", "Speaker names from a meeting bot", "Coaching trend chart"] },
+      { id: 'ideas', type: 'sticky', color: 'yellow', tilt: -0.5, x: 1440, y: 2480, w: 600, h: 100, text: "Ideas welcome: open an issue on GitHub" },
+    ],
+    links: [
+      { from: 'ears', to: 'brain', label: 'transcript' },
+      { from: 'brain', to: 'face', label: 'answer card', bend: -44 },
+      { from: 'face', to: 'brain', label: 'question', dashed: true, bend: -44 },
+      { from: 'before', to: 'during' },
+      { from: 'during', to: 'after' },
+      { from: 'after', to: 'before', sides: ['top', 'top'], lift: 110, dashed: true, label: 'profiles improve every meeting' },
+      { from: 'v1', to: 'v2' },
+      { from: 'v2', to: 'v3' },
+    ],
+  };
+
+  // ------------------------------------------------------------------ elements
+  const $ = (selector) => document.querySelector(selector);
+  const viewport = $('#viewport');
+  const world = $('#world');
+  const linkLayer = $('#link-paths');
+  const zoomLabel = $('#zoom-level');
+  const presenter = $('#presenter');
+  const presenterLabel = $('#presenter-label');
+  const outline = $('#outline');
+  const outlineBody = $('#outline-body');
+  const help = $('#help');
+  const hint = $('#hint');
+  const toast = $('#toast');
+  const fileInput = $('#file-input');
+  const themeButton = $('#theme-button');
+
+  const clone = (value) => JSON.parse(JSON.stringify(value));
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  // ------------------------------------------------------------------ storage
+  function validBoard(data) {
+    if (!data || data.version !== 1 || !Array.isArray(data.frames) || !Array.isArray(data.items)) return null;
+    const num = (value, fallback = 0) => (Number.isFinite(value) ? value : fallback);
+    const str = (value) => (typeof value === 'string' ? value : '');
+    const frames = data.frames
+      .filter((f) => f && typeof f.id === 'string')
+      .map((f) => ({ id: f.id, title: str(f.title), x: num(f.x), y: num(f.y), w: Math.max(200, num(f.w, 600)), h: Math.max(150, num(f.h, 400)) }));
+    const items = data.items
+      .filter((it) => it && typeof it.id === 'string' && TYPES.has(it.type))
+      .map((it) => {
+        const item = { id: it.id, type: it.type, x: num(it.x), y: num(it.y) };
+        if (Number.isFinite(it.w)) item.w = Math.max(40, it.w);
+        if (Number.isFinite(it.h)) item.h = Math.max(30, it.h);
+        if (Number.isFinite(it.tilt)) item.tilt = clamp(it.tilt, -8, 8);
+        if (STICKY_COLORS.includes(it.color)) item.color = it.color;
+        if (typeof it.accent === 'string') item.accent = it.accent.replace(/[^a-z]/g, '');
+        if (typeof it.text === 'string') item.text = it.text;
+        if (typeof it.title === 'string') item.title = it.title;
+        if (Array.isArray(it.lines)) item.lines = it.lines.filter((line) => typeof line === 'string');
+        if (it.labels && typeof it.labels === 'object') {
+          item.labels = { left: str(it.labels.left), right: str(it.labels.right), bottom: str(it.labels.bottom), top: str(it.labels.top) };
+        }
+        if (it.locked === true) item.locked = true;
+        if (it.hero === true) item.hero = true;
+        return item;
+      });
+    const ids = new Set(items.map((item) => item.id));
+    const links = (Array.isArray(data.links) ? data.links : [])
+      .filter((link) => link && ids.has(link.from) && ids.has(link.to))
+      .map((link) => {
+        const out = { from: link.from, to: link.to };
+        if (typeof link.label === 'string') out.label = link.label;
+        if (link.dashed === true) out.dashed = true;
+        if (Number.isFinite(link.bend)) out.bend = link.bend;
+        if (Number.isFinite(link.lift)) out.lift = link.lift;
+        if (Array.isArray(link.sides) && link.sides.length === 2 && link.sides.every((side) => SIDES.has(side))) out.sides = link.sides;
+        return out;
+      });
+    return { version: 1, frames, items, links };
+  }
+
+  function loadBoard() {
+    try {
+      const raw = localStorage.getItem(STORE);
+      return raw ? validBoard(JSON.parse(raw)) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  let saveTimer = null;
+  function saveBoard() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(STORE, JSON.stringify(board));
+      } catch {
+        // storage can be disabled for local files; the board still works, it just isn't remembered
+      }
+    }, 150);
+  }
+
+  function prefs() {
+    try {
+      return JSON.parse(localStorage.getItem(PREFS) || '{}');
+    } catch {
+      return {};
+    }
+  }
+  function savePrefs(update) {
+    try {
+      localStorage.setItem(PREFS, JSON.stringify({ ...prefs(), ...update }));
+    } catch {
+      // ignore
+    }
+  }
+
+  // ------------------------------------------------------------------ state
+  let board = loadBoard() || clone(DEFAULT_BOARD);
+  const view = { x: 0, y: 0, k: 1 };
+  let selected = null;
+  let editing = null;
+  let presenting = false;
+  let frameIndex = 0;
+  let spaceDown = false;
+  let gesture = null;
+
+  const itemById = (id) => board.items.find((item) => item.id === id);
+  const nodeOf = (id) => world.querySelector(`.item[data-id="${CSS.escape(id)}"]`);
+
+  // ------------------------------------------------------------------ rendering
+  function place(node, box, fixedHeight = false) {
+    node.style.left = `${box.x}px`;
+    node.style.top = `${box.y}px`;
+    if (box.w) node.style.width = `${box.w}px`;
+    if (box.h) node.style[fixedHeight ? 'height' : 'minHeight'] = `${box.h}px`;
+  }
+
+  function frameNode(frame, index) {
+    const node = el('section', 'frame');
+    node.dataset.id = frame.id;
+    place(node, frame, true);
+    const title = el('h2', 'frame-title', `${index + 1}. ${frame.title}`);
+    title.title = 'Drag to move this frame and everything in it';
+    node.append(title);
+    return node;
+  }
+
+  function svgEl(tag, attrs) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    return node;
+  }
+
+  function quadrantParts(item) {
+    const { w, h } = item;
+    const svg = svgEl('svg', { width: w, height: h, viewBox: `0 0 ${w} ${h}` });
+    svg.append(
+      svgEl('line', { class: 'q-mid', x1: w / 2, y1: 0, x2: w / 2, y2: h }),
+      svgEl('line', { class: 'q-mid', x1: 0, y1: h / 2, x2: w, y2: h / 2 }),
+      svgEl('path', { class: 'q-axis', d: `M0,${h} L0,14` }),
+      svgEl('path', { class: 'q-axis', d: `M0,${h} L${w - 14},${h}` }),
+      svgEl('path', { class: 'q-head', d: `M-9,16 L0,0 L9,16 Z` }),
+      svgEl('path', { class: 'q-head', d: `M${w - 16},${h - 9} L${w},${h} L${w - 16},${h + 9} Z` }),
+    );
+    const labels = item.labels || {};
+    const label = (text, left, top, align = 'left') => {
+      const node = el('span', 'q-label', text);
+      node.style.left = `${left}px`;
+      node.style.top = `${top}px`;
+      if (align === 'right') node.style.transform = 'translateX(-100%)';
+      return node;
+    };
+    return [
+      svg,
+      label(labels.top, 18, 6),
+      label(labels.bottom, 18, h - 34),
+      label(labels.left, 0, h + 12),
+      label(labels.right, w, h + 12, 'right'),
+    ];
+  }
+
+  function itemNode(item) {
+    const node = el('div', `item ${item.type}`);
+    node.dataset.id = item.id;
+    if (item.locked) node.classList.add('locked');
+    if (item.id === selected) node.classList.add('selected');
+    place(node, item, item.type === 'quadrant');
+    if (item.type === 'sticky') {
+      node.classList.add(`sticky-${item.color || 'yellow'}`);
+      node.style.setProperty('--tilt', `${item.tilt || 0}deg`);
+      node.append(el('p', 'text', item.text || ''));
+    } else if (item.type === 'card') {
+      if (item.accent) node.classList.add(`accent-${item.accent}`);
+      const list = el('ul', 'card-lines');
+      for (const line of item.lines || []) list.append(el('li', '', line));
+      node.append(el('h3', 'card-title', item.title || ''), list);
+    } else if (item.type === 'pill') {
+      if (item.hero) node.classList.add('hero');
+      node.append(el('span', 'text', item.text || ''));
+    } else if (item.type === 'ring' || item.type === 'note') {
+      node.append(el('p', 'text', item.text || ''));
+    } else if (item.type === 'quadrant') {
+      node.append(...quadrantParts(item));
+    }
+    return node;
+  }
+
+  function render() {
+    world.querySelectorAll('.frame, .item').forEach((node) => node.remove());
+    const fragment = document.createDocumentFragment();
+    board.frames.forEach((frame, index) => fragment.append(frameNode(frame, index)));
+    board.items.forEach((item) => fragment.append(itemNode(item)));
+    world.append(fragment);
+    drawLinks();
+    if (!outline.hidden) renderOutline();
+  }
+
+  // ------------------------------------------------------------------ links
+  const NORMAL = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+
+  function rectOf(id) {
+    const item = itemById(id);
+    const node = nodeOf(id);
+    if (!item || !node) return null;
+    return { x: item.x, y: item.y, w: node.offsetWidth, h: node.offsetHeight };
+  }
+
+  function anchor(rect, side) {
+    if (side === 'left') return [rect.x, rect.y + rect.h / 2];
+    if (side === 'right') return [rect.x + rect.w, rect.y + rect.h / 2];
+    if (side === 'top') return [rect.x + rect.w / 2, rect.y];
+    return [rect.x + rect.w / 2, rect.y + rect.h];
+  }
+
+  function chooseSides(a, b) {
+    const dx = b.x + b.w / 2 - (a.x + a.w / 2);
+    const dy = b.y + b.h / 2 - (a.y + a.h / 2);
+    const gapX = dx > 0 ? b.x - (a.x + a.w) : a.x - (b.x + b.w);
+    const gapY = dy > 0 ? b.y - (a.y + a.h) : a.y - (b.y + b.h);
+    if (gapX >= gapY) return dx > 0 ? ['right', 'left'] : ['left', 'right'];
+    return dy > 0 ? ['bottom', 'top'] : ['top', 'bottom'];
+  }
+
+  function drawLinks() {
+    linkLayer.replaceChildren();
+    for (const link of board.links) {
+      const a = rectOf(link.from);
+      const b = rectOf(link.to);
+      if (!a || !b) continue;
+      const [s0, s1] = link.sides || chooseSides(a, b);
+      const p0 = anchor(a, s0);
+      const p3 = anchor(b, s1);
+      const dist = Math.hypot(p3[0] - p0[0], p3[1] - p0[1]) || 1;
+      const reach = link.lift ?? clamp(dist * 0.4, 40, 200);
+      let p1 = [p0[0] + NORMAL[s0][0] * reach, p0[1] + NORMAL[s0][1] * reach];
+      let p2 = [p3[0] + NORMAL[s1][0] * reach, p3[1] + NORMAL[s1][1] * reach];
+      if (link.bend) {
+        const px = (-(p3[1] - p0[1]) / dist) * link.bend;
+        const py = ((p3[0] - p0[0]) / dist) * link.bend;
+        p1 = [p1[0] + px, p1[1] + py];
+        p2 = [p2[0] + px, p2[1] + py];
+      }
+      const fmt = (p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+      linkLayer.append(
+        svgEl('path', {
+          class: `link${link.dashed ? ' dashed' : ''}`,
+          d: `M${fmt(p0)} C${fmt(p1)} ${fmt(p2)} ${fmt(p3)}`,
+          'marker-end': 'url(#arrow)',
+        }),
+      );
+      if (link.label) {
+        const t = 0.5;
+        const u = 1 - t;
+        const at = (i) => u * u * u * p0[i] + 3 * u * u * t * p1[i] + 3 * u * t * t * p2[i] + t * t * t * p3[i];
+        const label = svgEl('text', { class: 'link-label', x: at(0).toFixed(1), y: (at(1) - 12).toFixed(1), 'text-anchor': 'middle' });
+        label.textContent = link.label;
+        linkLayer.append(label);
+      }
+    }
+  }
+
+  let linksQueued = false;
+  function scheduleLinks() {
+    if (linksQueued) return;
+    linksQueued = true;
+    requestAnimationFrame(() => {
+      linksQueued = false;
+      drawLinks();
+    });
+  }
+
+  // ------------------------------------------------------------------ view
+  let animateTimer = null;
+  function applyView(animate = false) {
+    const smooth = animate && !reducedMotion();
+    world.classList.toggle('animate', smooth);
+    viewport.classList.toggle('animate', smooth);
+    world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
+    const grid = 28 * view.k;
+    viewport.style.backgroundSize = `${grid}px ${grid}px`;
+    viewport.style.backgroundPosition = `${view.x}px ${view.y}px`;
+    zoomLabel.textContent = `${Math.round(view.k * 100)}%`;
+    clearTimeout(animateTimer);
+    if (smooth) {
+      animateTimer = setTimeout(() => {
+        world.classList.remove('animate');
+        viewport.classList.remove('animate');
+      }, 500);
+    }
+  }
+
+  function zoomAt(screenX, screenY, nextK, animate = false) {
+    const k = clamp(nextK, MIN_ZOOM, MAX_ZOOM);
+    const wx = (screenX - view.x) / view.k;
+    const wy = (screenY - view.y) / view.k;
+    view.k = k;
+    view.x = screenX - wx * k;
+    view.y = screenY - wy * k;
+    applyView(animate);
+  }
+  const zoomAtCenter = (k) => zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, k, true);
+
+  function fitRect(rect, { pad = 56, animate = true } = {}) {
+    const vw = viewport.clientWidth;
+    const vh = viewport.clientHeight;
+    const reserved = presenting ? 70 : 84; // room for the bottom bar
+    const k = clamp(Math.min((vw - pad * 2) / rect.w, (vh - reserved - pad * 2) / rect.h), MIN_ZOOM, MAX_ZOOM);
+    view.k = k;
+    view.x = (vw - rect.w * k) / 2 - rect.x * k;
+    view.y = (vh - reserved - rect.h * k) / 2 - rect.y * k;
+    applyView(animate);
+  }
+
+  function boardBounds() {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    const grow = (r) => {
+      minX = Math.min(minX, r.x);
+      minY = Math.min(minY, r.y);
+      maxX = Math.max(maxX, r.x + r.w);
+      maxY = Math.max(maxY, r.y + r.h);
+    };
+    board.frames.forEach(grow);
+    board.items.forEach((item) => {
+      const rect = rectOf(item.id);
+      if (rect) grow(rect);
+    });
+    if (!Number.isFinite(minX)) return { x: 0, y: 0, w: 1200, h: 800 };
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  }
+  const fitAll = (animate = true) => fitRect(boardBounds(), { pad: 40, animate });
+
+  const screenToWorld = (sx, sy) => [(sx - view.x) / view.k, (sy - view.y) / view.k];
+
+  // ------------------------------------------------------------------ selection and editing
+  function select(id) {
+    selected = id;
+    world.querySelectorAll('.item.selected').forEach((node) => node.classList.remove('selected'));
+    if (id) nodeOf(id)?.classList.add('selected');
+  }
+
+  function selectAllIn(node) {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  function startEditing(id) {
+    const item = itemById(id);
+    const node = nodeOf(id);
+    if (!item || !node || item.locked) return;
+    editing = id;
+    select(id);
+    node.classList.add('editing');
+    const targets = item.type === 'card' ? [node.querySelector('.card-title'), node.querySelector('.card-lines')] : [node.querySelector('.text')];
+    targets.forEach((target) => {
+      target.contentEditable = 'true';
+      target.spellcheck = true;
+    });
+    targets[0].focus();
+    selectAllIn(targets[0]);
+  }
+
+  function stopEditing() {
+    if (!editing) return;
+    const id = editing;
+    editing = null;
+    const item = itemById(id);
+    const node = nodeOf(id);
+    if (item && node) {
+      if (item.type === 'card') {
+        item.title = node.querySelector('.card-title').innerText.trim() || 'Untitled';
+        const list = node.querySelector('.card-lines');
+        const fromItems = [...list.querySelectorAll('li')].map((li) => li.innerText.trim()).filter(Boolean);
+        item.lines = fromItems.length ? fromItems : list.innerText.split('\n').map((line) => line.trim()).filter(Boolean);
+      } else {
+        item.text = node.querySelector('.text').innerText.replace(/\n{3,}/g, '\n\n').trim();
+        if (!item.text && item.type === 'sticky') {
+          board.items = board.items.filter((other) => other.id !== id);
+          selected = null;
+        }
+      }
+    }
+    window.getSelection()?.removeAllRanges();
+    saveBoard();
+    render();
+  }
+
+  function addNote(at) {
+    const [cx, cy] = at || screenToWorld(viewport.clientWidth / 2, viewport.clientHeight / 2);
+    const id = `n-${Date.now().toString(36)}`;
+    board.items.push({ id, type: 'sticky', color: 'yellow', tilt: Math.round((Math.random() * 4 - 2) * 10) / 10, x: Math.round(cx - 140), y: Math.round(cy - 90), w: 280, h: 180, text: '' });
+    render();
+    startEditing(id);
+  }
+
+  function deleteSelected() {
+    if (!selected) return;
+    const item = itemById(selected);
+    if (!item || item.locked) return;
+    board.items = board.items.filter((other) => other.id !== selected);
+    board.links = board.links.filter((link) => link.from !== selected && link.to !== selected);
+    selected = null;
+    saveBoard();
+    render();
+    say('Note deleted.');
+  }
+
+  function cycleColor() {
+    const item = selected && itemById(selected);
+    if (!item || item.type !== 'sticky') return;
+    item.color = STICKY_COLORS[(STICKY_COLORS.indexOf(item.color || 'yellow') + 1) % STICKY_COLORS.length];
+    saveBoard();
+    render();
+  }
+
+  function nudge(dx, dy) {
+    const item = selected && itemById(selected);
+    if (!item || item.locked) {
+      view.x -= dx * 6;
+      view.y -= dy * 6;
+      applyView();
+      return;
+    }
+    item.x += dx;
+    item.y += dy;
+    const node = nodeOf(item.id);
+    node.style.left = `${item.x}px`;
+    node.style.top = `${item.y}px`;
+    scheduleLinks();
+    saveBoard();
+  }
+
+  // ------------------------------------------------------------------ pointer: pan, drag, zoom
+  viewport.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 && event.button !== 1) return;
+    const hitItem = event.target.closest('.item');
+    const hitId = hitItem?.dataset.id ?? null;
+    if (editing && hitId === editing) return; // let the caret move inside the note being edited
+    const frameId = event.target.closest('.frame-title')?.parentElement.dataset.id ?? null;
+    if (editing) stopEditing();
+    viewport.focus({ preventScroll: true });
+
+    const start = { x: event.clientX, y: event.clientY };
+    if (event.button === 1 || spaceDown) {
+      gesture = { kind: 'pan', start, origin: { x: view.x, y: view.y } };
+    } else if (hitId && !itemById(hitId)?.locked) {
+      select(hitId);
+      const item = itemById(hitId);
+      gesture = { kind: 'item', start, id: hitId, origin: { x: item.x, y: item.y }, moved: false };
+    } else if (frameId) {
+      const frame = board.frames.find((f) => f.id === frameId);
+      const members = board.items
+        .filter((item) => {
+          const rect = rectOf(item.id);
+          if (!rect) return false;
+          const cx = rect.x + rect.w / 2;
+          const cy = rect.y + rect.h / 2;
+          return cx >= frame.x && cx <= frame.x + frame.w && cy >= frame.y && cy <= frame.y + frame.h;
+        })
+        .map((item) => ({ item, x: item.x, y: item.y }));
+      select(null);
+      gesture = { kind: 'frame', start, frame, origin: { x: frame.x, y: frame.y }, members, moved: false };
+    } else {
+      select(null);
+      gesture = { kind: 'pan', start, origin: { x: view.x, y: view.y } };
+    }
+    viewport.setPointerCapture(event.pointerId);
+    document.body.classList.add(gesture.kind === 'pan' ? 'panning' : 'dragging');
+    event.preventDefault();
+  });
+
+  viewport.addEventListener('pointermove', (event) => {
+    if (!gesture) return;
+    const dx = event.clientX - gesture.start.x;
+    const dy = event.clientY - gesture.start.y;
+    if (gesture.kind === 'pan') {
+      view.x = gesture.origin.x + dx;
+      view.y = gesture.origin.y + dy;
+      applyView();
+      return;
+    }
+    if (Math.abs(dx) + Math.abs(dy) > 3) gesture.moved = true;
+    if (!gesture.moved) return;
+    const wx = dx / view.k;
+    const wy = dy / view.k;
+    if (gesture.kind === 'item') {
+      const item = itemById(gesture.id);
+      item.x = Math.round(gesture.origin.x + wx);
+      item.y = Math.round(gesture.origin.y + wy);
+      const node = nodeOf(item.id);
+      node.style.left = `${item.x}px`;
+      node.style.top = `${item.y}px`;
+    } else if (gesture.kind === 'frame') {
+      gesture.frame.x = Math.round(gesture.origin.x + wx);
+      gesture.frame.y = Math.round(gesture.origin.y + wy);
+      const frameNodeEl = world.querySelector(`.frame[data-id="${CSS.escape(gesture.frame.id)}"]`);
+      frameNodeEl.style.left = `${gesture.frame.x}px`;
+      frameNodeEl.style.top = `${gesture.frame.y}px`;
+      for (const member of gesture.members) {
+        member.item.x = Math.round(member.x + wx);
+        member.item.y = Math.round(member.y + wy);
+        const node = nodeOf(member.item.id);
+        node.style.left = `${member.item.x}px`;
+        node.style.top = `${member.item.y}px`;
+      }
+    }
+    scheduleLinks();
+  });
+
+  function endGesture() {
+    if (!gesture) return;
+    if (gesture.moved) saveBoard();
+    gesture = null;
+    document.body.classList.remove('panning', 'dragging');
+  }
+  viewport.addEventListener('pointerup', endGesture);
+  viewport.addEventListener('pointercancel', endGesture);
+
+  viewport.addEventListener('dblclick', (event) => {
+    const hit = event.target.closest('.item');
+    if (hit) {
+      if (!hit.classList.contains('locked')) startEditing(hit.dataset.id);
+      return;
+    }
+    if (event.target.closest('.frame-title')) return;
+    addNote(screenToWorld(event.clientX, event.clientY));
+  });
+
+  viewport.addEventListener(
+    'wheel',
+    (event) => {
+      event.preventDefault();
+      if (event.ctrlKey || event.metaKey) {
+        zoomAt(event.clientX, event.clientY, view.k * Math.exp(-event.deltaY * 0.0018));
+      } else {
+        view.x -= event.deltaX;
+        view.y -= event.deltaY;
+        applyView();
+      }
+    },
+    { passive: false },
+  );
+
+  world.addEventListener('paste', (event) => {
+    if (!editing) return;
+    event.preventDefault();
+    document.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
+  });
+
+  // ------------------------------------------------------------------ present mode
+  function goTo(index) {
+    if (!board.frames.length) return;
+    frameIndex = clamp(index, 0, board.frames.length - 1);
+    const frame = board.frames[frameIndex];
+    fitRect(frame, { pad: 36, animate: true });
+    presenterLabel.textContent = `${frameIndex + 1} of ${board.frames.length}: ${frame.title}`;
+  }
+
+  function enterPresent() {
+    if (!board.frames.length) return;
+    stopEditing();
+    select(null);
+    presenting = true;
+    document.body.classList.add('presenting');
+    presenter.hidden = false;
+    document.documentElement.requestFullscreen?.().catch(() => {});
+    goTo(frameIndex);
+  }
+
+  function exitPresent() {
+    if (!presenting) return;
+    presenting = false;
+    document.body.classList.remove('presenting');
+    presenter.hidden = true;
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    fitAll();
+  }
+
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && presenting) exitPresent();
+  });
+  window.addEventListener('resize', () => {
+    if (presenting) goTo(frameIndex);
+  });
+
+  // ------------------------------------------------------------------ outline (text version)
+  function describe(item) {
+    if (item.type === 'card') return `${item.title}: ${(item.lines || []).join('; ')}`;
+    if (item.type === 'quadrant') {
+      const l = item.labels || {};
+      return `Map. Across: ${l.left} to ${l.right}. Up: ${l.bottom} to ${l.top}.`;
+    }
+    return item.text || '';
+  }
+
+  function itemsInside(frame) {
+    return board.items
+      .filter((item) => {
+        const rect = rectOf(item.id);
+        if (!rect) return false;
+        const cx = rect.x + rect.w / 2;
+        const cy = rect.y + rect.h / 2;
+        return cx >= frame.x && cx <= frame.x + frame.w && cy >= frame.y && cy <= frame.y + frame.h;
+      })
+      .sort((a, b) => Math.round(a.y / 100) - Math.round(b.y / 100) || a.x - b.x);
+  }
+
+  function renderOutline() {
+    const used = new Set();
+    const sections = board.frames.map((frame, index) => {
+      const section = el('section');
+      const heading = el('h3');
+      const jump = el('button', '', `${index + 1}. ${frame.title}`);
+      jump.type = 'button';
+      jump.addEventListener('click', () => fitRect(frame, { pad: 36 }));
+      heading.append(jump);
+      const list = el('ul');
+      for (const item of itemsInside(frame)) {
+        used.add(item.id);
+        list.append(el('li', '', describe(item)));
+      }
+      section.append(heading, list);
+      return section;
+    });
+    const loose = board.items.filter((item) => !used.has(item.id));
+    if (loose.length) {
+      const section = el('section');
+      section.append(el('h3', '', 'Other notes'));
+      const list = el('ul');
+      loose.forEach((item) => list.append(el('li', '', describe(item))));
+      section.append(list);
+      sections.push(section);
+    }
+    outlineBody.replaceChildren(...sections);
+  }
+
+  function toggleOutline() {
+    outline.hidden = !outline.hidden;
+    if (!outline.hidden) renderOutline();
+  }
+
+  // ------------------------------------------------------------------ files, theme, messages
+  function say(message) {
+    toast.textContent = message;
+    toast.hidden = false;
+    clearTimeout(say.timer);
+    say.timer = setTimeout(() => {
+      toast.hidden = true;
+    }, 3200);
+  }
+
+  function exportBoard() {
+    const blob = new Blob([JSON.stringify(board, null, 2)], { type: 'application/json' });
+    const link = el('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'stakeholder-copilot-board.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+    say('Board file saved to your downloads.');
+  }
+
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file) return;
+    try {
+      const data = validBoard(JSON.parse(await file.text()));
+      if (!data) throw new Error('not a board');
+      board = data;
+      selected = null;
+      saveBoard();
+      render();
+      fitAll();
+      say(`Opened ${file.name}.`);
+    } catch {
+      say("That file isn't a board saved from this page.");
+    }
+  });
+
+  function resetBoard() {
+    if (!window.confirm('Reset the board to the original version? Changes saved in this browser will be lost.')) return;
+    try {
+      localStorage.removeItem(STORE);
+    } catch {
+      // ignore
+    }
+    board = clone(DEFAULT_BOARD);
+    selected = null;
+    render();
+    fitAll();
+    say('Board reset.');
+  }
+
+  function applyTheme(theme) {
+    document.body.dataset.theme = theme === 'dim' ? 'dim' : 'light';
+    themeButton.textContent = theme === 'dim' ? 'Brighten the board' : 'Dim the board';
+  }
+  function toggleTheme() {
+    const next = document.body.dataset.theme === 'dim' ? 'light' : 'dim';
+    applyTheme(next);
+    savePrefs({ theme: next });
+  }
+
+  function openHelp() {
+    help.hidden = false;
+    help.querySelector('button').focus();
+  }
+  function closeHelp() {
+    help.hidden = true;
+    viewport.focus({ preventScroll: true });
+  }
+
+  const actions = {
+    'zoom-in': () => zoomAtCenter(view.k * 1.25),
+    'zoom-out': () => zoomAtCenter(view.k / 1.25),
+    'zoom-reset': () => zoomAtCenter(1),
+    fit: () => fitAll(),
+    present: enterPresent,
+    'exit-present': exitPresent,
+    next: () => goTo(frameIndex + 1),
+    prev: () => goTo(frameIndex - 1),
+    'new-note': () => addNote(),
+    outline: toggleOutline,
+    theme: toggleTheme,
+    export: exportBoard,
+    import: () => fileInput.click(),
+    reset: resetBoard,
+    help: openHelp,
+    'help-close': closeHelp,
+    'dismiss-hint': () => {
+      hint.hidden = true;
+      savePrefs({ hintDismissed: true });
+    },
+  };
+
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    const menu = button.closest('details');
+    if (menu) menu.open = false;
+    actions[button.dataset.action]?.();
+  });
+  help.addEventListener('click', (event) => {
+    if (event.target === help) closeHelp();
+  });
+
+  // ------------------------------------------------------------------ keyboard
+  document.addEventListener('keydown', (event) => {
+    if (editing) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        stopEditing();
+      }
+      return;
+    }
+    if (!help.hidden) {
+      if (event.key === 'Escape') closeHelp();
+      return;
+    }
+    if (event.target.closest?.('input, textarea, select')) return;
+    if (event.target.closest?.('button, summary, a') && (event.key === ' ' || event.key === 'Enter')) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+    if (presenting) {
+      if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(event.key)) goTo(frameIndex + 1);
+      else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(event.key)) goTo(frameIndex - 1);
+      else if (event.key === 'Home') goTo(0);
+      else if (event.key === 'End') goTo(board.frames.length - 1);
+      else if (event.key === 'Escape' || event.key === 'p' || event.key === 'P') exitPresent();
+      else if (event.key === 't' || event.key === 'T') toggleTheme();
+      else return;
+      event.preventDefault();
+      return;
+    }
+
+    const step = event.shiftKey ? 40 : 8;
+    switch (event.key) {
+      case ' ':
+        spaceDown = true;
+        viewport.classList.add('space');
+        break;
+      case 'f': case 'F': fitAll(); break;
+      case '1': zoomAtCenter(1); break;
+      case '+': case '=': zoomAtCenter(view.k * 1.25); break;
+      case '-': case '_': zoomAtCenter(view.k / 1.25); break;
+      case 'p': case 'P': enterPresent(); break;
+      case 'n': case 'N': addNote(); break;
+      case 'c': case 'C': cycleColor(); break;
+      case 't': case 'T': toggleTheme(); break;
+      case 'o': case 'O': toggleOutline(); break;
+      case '?': openHelp(); break;
+      case 'Enter': if (selected) startEditing(selected); break;
+      case 'Delete': case 'Backspace': deleteSelected(); break;
+      case 'ArrowLeft': nudge(-step, 0); break;
+      case 'ArrowRight': nudge(step, 0); break;
+      case 'ArrowUp': nudge(0, -step); break;
+      case 'ArrowDown': nudge(0, step); break;
+      case 'Escape':
+        select(null);
+        if (!outline.hidden) toggleOutline();
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  });
+  document.addEventListener('keyup', (event) => {
+    if (event.key === ' ') {
+      spaceDown = false;
+      viewport.classList.remove('space');
+    }
+  });
+
+  // ------------------------------------------------------------------ start
+  applyTheme(prefs().theme || 'light');
+  if (!prefs().hintDismissed) hint.hidden = false;
+  render();
+  requestAnimationFrame(() => {
+    drawLinks();
+    fitAll(false);
+  });
+  document.fonts?.ready.then(() => {
+    drawLinks();
+    if (!presenting) fitAll(false);
+  });
+})();
+</script>
+</body>
+</html>

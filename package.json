@@ -1,0 +1,45 @@
+{
+  "name": "stakeholder-copilot",
+  "version": "0.1.0",
+  "description": "An honest, open-source meeting copilot on top of Claude Code: know who's in the room, answer first, and get better after every meeting.",
+  "type": "module",
+  "bin": {
+    "stakeholder-copilot": "bin/stakeholder-copilot.js"
+  },
+  "scripts": {
+    "start": "node bin/stakeholder-copilot.js serve",
+    "demo": "node bin/stakeholder-copilot.js init demo-workspace --demo && node bin/stakeholder-copilot.js serve --workspace demo-workspace --open",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "bin",
+    "src",
+    "ui",
+    "template",
+    "examples",
+    "whiteboard",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "claude-code",
+    "meeting-assistant",
+    "stakeholder-management",
+    "communication",
+    "coaching",
+    "cue-card"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thien0291/stakeholder-copilot.git"
+  },
+  "homepage": "https://github.com/thien0291/stakeholder-copilot#readme",
+  "bugs": {
+    "url": "https://github.com/thien0291/stakeholder-copilot/issues"
+  }
+}

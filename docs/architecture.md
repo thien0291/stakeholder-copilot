@@ -1,0 +1,171 @@
+# Architecture
+
+stakeholder-copilot has three parts: **Ears → Brain → Face**.
+
+- **Ears** produce a transcript. Any tool can be the ears, and so can you, by typing.
+- **Brain** is a normal Claude Code workspace: plain Markdown files plus three skills.
+- **Face** is a small local web page, the *cue card*, served by a zero-dependency Node.js server.
+
+```mermaid
+flowchart LR
+  subgraph EARS["Ears (pluggable)"]
+    mic["Mic + system audio tool<br/>(screenpipe, Meetily, …)"]
+    bot["Meeting bot<br/>(Vexa, joinly)"]
+    paste["Paste captions / type"]
+  end
+  live[("transcripts/live.txt")]
+  mic --> live
+  bot --> live
+  paste --> live
+
+  subgraph FACE["Face: cue card on localhost"]
+    ui["Browser page<br/>people cards · ask box · answer"]
+    srv["Node server<br/>127.0.0.1 only"]
+  end
+  live --> srv
+  ui <--> srv
+
+  subgraph BRAIN["Brain: your Claude Code workspace"]
+    rules["CLAUDE.md<br/>answer rules"]
+    people["stakeholders/*.md"]
+    facts["facts.md"]
+    skills[".claude/skills<br/>prep · ask · debrief"]
+  end
+  srv -- "claude -p (read-only tools)" --> BRAIN
+  BRAIN -- "streamed answer" --> srv
+```
+
+## The three moments
+
+| Moment | Skill | Model (default) | Tools Claude may use | Output |
+|---|---|---|---|---|
+| Before | `/prep` | `opus` | Read, Grep, Glob, Edit, Write (workspace only) | `meetings/YYYY-MM-DD-<slug>-brief.md` |
+| During | `/ask` | `haiku` | Read, Grep, Glob | An answer card in the browser or terminal |
+| After | `/debrief` | `opus` | Read, Grep, Glob, Edit, Write (workspace only) | Debrief file, updated profiles, a new `coaching-log.md` row |
+
+All three work in two ways:
+
+- **Inside Claude Code**: open the workspace with `claude` and type `/prep`, `/ask` or `/debrief`.
+- **From the CLI or cue card**: they run `claude -p` in the workspace, giving it the skill text plus your input.
+
+## Live ask, step by step
+
+```mermaid
+sequenceDiagram
+  participant U as You
+  participant C as Cue card (browser)
+  participant S as Local server
+  participant CC as claude -p
+  U->>C: types "budget?" (or presses Enter on an empty box)
+  C->>S: POST /api/ask (question, who, use transcript)
+  S->>S: load ask skill, facts.md, asker's profile, last N transcript lines
+  S->>CC: prompt via stdin, --tools Read,Grep,Glob, --model haiku
+  CC-->>S: stream-json events
+  S-->>C: server-sent events: text, tool, done
+  C-->>U: Say / Why it lands / If they push / Source
+```
+
+To save a round trip, the server puts `facts.md` (if it's short) and the asker's profile highlights
+directly into the prompt. Claude only needs to read a file when the answer isn't there.
+
+## Workspace layout
+
+Created by `stakeholder-copilot init <folder>`. Keep it **outside** this code repository, and never
+commit it to a public repo.
+
+```text
+my-meetings/
+├── CLAUDE.md             who you are + answer rules (read by Claude Code automatically)
+├── copilot.config.json   your name in transcripts, transcript path, models per task
+├── facts.md              numbers and status worked out ahead of time (keep it one screen)
+├── stakeholders/
+│   ├── _template.md      copy this for each person
+│   └── maya-chen.md      one profile per person
+├── meetings/             briefs and debriefs
+├── transcripts/          raw transcripts; live.txt is the current meeting (git-ignored)
+├── coaching-log.md       one row per meeting, added by /debrief
+└── .claude/skills/       prep · ask · debrief (SKILL.md each)
+```
+
+### Stakeholder profile schema
+
+Front matter (all optional except `name`):
+
+| Field | Values | Used for |
+|---|---|---|
+| `name` | text | Matching "who asked" |
+| `role` | text | Card + framing |
+| `cares_about` | list, for example `[date, cost, risk]` | Framing the answer |
+| `measured_on` | text | What success means for them |
+| `detail_level` | `headline` · `summary` · `deep` | How long the answer should be |
+| `preferred_format` | text | For example "one number + recommendation" |
+| `influence`, `interest` | `high` · `medium` · `low` | Power/interest grid |
+| `stance` | `supportive` · `neutral` · `skeptical` · `unknown` | Card colour + prep |
+
+Body sections the tools read: `## Context`, `## What they usually ask`, `## Open concerns`,
+`## How to answer them`, `## History` (dated, newest last).
+
+### Transcript format
+
+One line per utterance. Timestamp and speaker are optional:
+
+```text
+[10:03:05] Tom Okafor: Are we still inside the fifty thousand?
+[10:03:12] Me: So the forecast model has several components…
+```
+
+## Configuration
+
+`copilot.config.json` in the workspace:
+
+```json
+{
+  "me": "Me",
+  "transcriptFile": "transcripts/live.txt",
+  "askTranscriptLines": 20,
+  "models": { "ask": "haiku", "prep": "opus", "debrief": "opus" }
+}
+```
+
+Model values are Claude Code model aliases (`haiku`, `sonnet`, `opus`, …) or full model names.
+
+## Security model
+
+| Threat | Mitigation |
+|---|---|
+| Another website calls the local server (CSRF) | Each server run creates a random token and puts it in the page. Every API call must send it. The server sends no CORS headers, and POSTs must be JSON. |
+| DNS rebinding | Requests whose `Host` isn't `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` are rejected. |
+| Remote access | The server only listens on 127.0.0.1. |
+| Script injection in the page | Strict Content-Security-Policy, no inline scripts, all text inserted with `textContent`. |
+| Shell injection | `claude` is started without a shell. User text goes through **stdin**, never the command line. |
+| Prompt injection from what people say in meetings | Transcripts are wrapped in `<transcript>` tags and labelled as data. Live asks get read-only tools, no shell, no web, and no MCP servers (`--strict-mcp-config`). |
+| Credentials | The tool never touches Claude credentials. The official CLI uses its own login. |
+
+## Latency budget (rough)
+
+| Step | Time |
+|---|---|
+| Start `claude -p` | ~1–2 s |
+| First words from a fast model | ~1–3 s |
+| Each file read (if needed) | ~1–3 s |
+
+Keep `facts.md` short and current, so most answers need no file reads at all.
+v0.2 plans a persistent session to remove the start-up cost.
+
+## Code map
+
+| Path | Purpose |
+|---|---|
+| `bin/stakeholder-copilot.js` | CLI entry |
+| `src/cli.js` | Argument parsing and commands |
+| `src/server.js` | Cue card server (static UI + JSON API + server-sent events) |
+| `src/claude.js` | Starts `claude -p`, parses `stream-json` |
+| `src/prompts.js` | Builds the ask, prep and debrief inputs |
+| `src/stakeholders.js` | Front matter + section parsing for profiles |
+| `src/transcript.js` | Reads and appends `live.txt` |
+| `src/workspace.js` | `init`, finding the workspace, reading skills and facts |
+| `src/doctor.js` | Environment checks |
+| `ui/` | Cue card page (plain HTML, CSS, JavaScript) |
+| `template/` | What `init` copies into a new workspace |
+| `examples/demo-workspace/` | Fictional demo data |
+| `whiteboard/index.html` | Offline whiteboard of the idea |

@@ -1,0 +1,10 @@
+{
+  "me": "Me",
+  "transcriptFile": "transcripts/live.txt",
+  "askTranscriptLines": 20,
+  "models": {
+    "ask": "haiku",
+    "prep": "opus",
+    "debrief": "opus"
+  }
+}

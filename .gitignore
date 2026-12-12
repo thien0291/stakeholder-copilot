@@ -1,0 +1,17 @@
+node_modules/
+.DS_Store
+*.log
+*.tgz
+
+# Workspaces created while trying the tool. They can hold real meeting notes.
+/demo-workspace/
+/my-meetings/
+/workspace/
+
+# Local tool and editor settings
+/.claude/
+.vscode/
+.idea/
+
+# Local design-tool cache
+/.impeccable/

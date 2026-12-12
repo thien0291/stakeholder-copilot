@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="copilot-token" content="__COPILOT_TOKEN__">
+  <meta name="color-scheme" content="dark light">
+  <title>Cue card: stakeholder-copilot</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="cue" aria-live="polite">
+      <span class="cue-light" id="cue-light" data-state="idle" aria-hidden="true"></span>
+      <span class="cue-word" id="cue-word">Standing by</span>
+    </div>
+    <h1 class="brand">stakeholder-copilot</h1>
+    <p class="workspace" id="workspace-name"></p>
+  </header>
+
+  <div class="banner" id="banner" role="alert" hidden>
+    <p id="banner-text"></p>
+    <button type="button" id="recheck">Check again</button>
+  </div>
+
+  <section class="room" aria-labelledby="room-label">
+    <h2 class="room-label" id="room-label">In the room</h2>
+    <div class="room-chips" id="room-chips"></div>
+  </section>
+
+  <main class="layout">
+    <section class="stage" aria-label="Answer">
+      <article class="card" id="card" data-state="idle" aria-live="polite" aria-busy="false">
+        <header class="card-head">
+          <p class="card-who" id="card-who">No question yet</p>
+          <p class="card-question" id="card-question"></p>
+          <p class="card-activity" id="card-activity"></p>
+        </header>
+        <div class="card-body">
+          <div class="card-empty" id="card-empty">
+            <p>Type what they asked, then press Enter.</p>
+            <p>If you leave the box empty, Enter answers the latest question in the transcript.</p>
+          </div>
+          <dl class="card-fields" id="card-fields" hidden>
+            <div class="field field-say"><dt>Say</dt><dd id="f-say"></dd></div>
+            <div class="field"><dt>Why it lands</dt><dd id="f-why"></dd></div>
+            <div class="field"><dt>If they push</dt><dd id="f-push"></dd></div>
+            <div class="field field-source"><dt>Source</dt><dd id="f-source"></dd></div>
+          </dl>
+          <p class="card-raw" id="card-raw" hidden></p>
+          <p class="card-error" id="card-error" hidden></p>
+        </div>
+        <footer class="card-foot">
+          <p class="card-meta" id="card-meta"></p>
+          <button type="button" class="quiet" id="copy-say" hidden>Copy answer</button>
+        </footer>
+      </article>
+
+      <form class="ask" id="ask-form" autocomplete="off">
+        <label class="sr-only" for="question">Question</label>
+        <textarea id="question" rows="2" placeholder="What did they ask? A few words is enough."></textarea>
+        <div class="ask-row">
+          <label class="who">Asked by
+            <select id="who"></select>
+          </label>
+          <label class="check"><input type="checkbox" id="use-transcript" checked> Use the transcript</label>
+          <button type="submit" class="primary" id="ask-button">Ask</button>
+          <button type="button" class="danger" id="stop-button" hidden>Stop</button>
+        </div>
+        <p class="hint">Enter asks, Shift+Enter adds a line, / jumps here, Esc stops.</p>
+      </form>
+    </section>
+
+    <aside class="side">
+      <section class="panel" aria-labelledby="people-title">
+        <h2 id="people-title">People</h2>
+        <p class="panel-note" id="people-note"></p>
+        <div class="people" id="people"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="transcript-title">
+        <div class="panel-head">
+          <h2 id="transcript-title">Transcript</h2>
+          <p class="panel-note" id="transcript-file"></p>
+        </div>
+        <ol class="transcript" id="transcript"></ol>
+        <details class="add">
+          <summary>Add to transcript</summary>
+          <form id="add-form">
+            <label>Speaker
+              <input id="add-speaker" maxlength="60" placeholder="Optional, for example Tom Okafor">
+            </label>
+            <label>What was said
+              <textarea id="add-text" rows="3" placeholder="Paste captions or type what was said"></textarea>
+            </label>
+            <div class="add-row">
+              <button type="submit">Add lines</button>
+              <p class="add-status" id="add-status" aria-live="polite"></p>
+            </div>
+          </form>
+        </details>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

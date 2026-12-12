@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+      - name: CLI smoke test
+        run: |
+          node bin/stakeholder-copilot.js --help
+          node bin/stakeholder-copilot.js init "$RUNNER_TEMP/ws" --demo
+          STAKEHOLDER_COPILOT_CLAUDE="$PWD/test/fixtures/fake-claude.js" \
+            node bin/stakeholder-copilot.js ask "budget?" --who tom --workspace "$RUNNER_TEMP/ws"

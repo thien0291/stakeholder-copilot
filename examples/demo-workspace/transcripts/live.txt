@@ -1,0 +1,7 @@
+[10:02:11] Maya Chen: Thanks everyone. Quick check-in on Atlas before the holidays.
+[10:02:30] Priya Nair: The rehearsal is set for the 18th. The team is ready, but on-call during the cutover still worries me.
+[10:03:05] Tom Okafor: I saw the licence invoice is still pending. Are we still inside the fifty thousand?
+[10:03:12] Me: So the forecast model has a few parts. Compute went up after we resized the instances, then there's storage, and the licence is a separate line that procurement handles...
+[10:03:40] Tom Okafor: Sorry, is that a yes or a no?
+[10:03:52] Me: Yes, I think so.
+[10:04:02] Maya Chen: And will search still ship with v2 in January?

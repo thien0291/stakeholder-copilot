@@ -1,0 +1,4 @@
+# Private meeting data. Never push this workspace to a public repository.
+transcripts/
+*.local.md
+.DS_Store
