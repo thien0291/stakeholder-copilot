@@ -171,9 +171,13 @@ describe('cue card server', () => {
     const events = await readStream(res);
     assert.equal(events[0].event, 'start');
     assert.equal(events[0].data.who, 'Tom Okafor');
-    assert.ok(events.some((e) => e.event === 'tool'));
+    assert.equal(events[0].data.pass, 'quick');
+    assert.ok(!events.some((e) => e.event === 'tool'), 'the quick pass answers from the prompt, without tools');
     assert.equal(events.at(-1).event, 'done');
+    assert.equal(events.at(-1).data.pass, 'quick');
+    assert.match(events.at(-1).data.text, /\*\*They want to know:\*\*/);
     assert.match(events.at(-1).data.text, /\*\*Say:\*\*/);
+    assert.match(events.at(-1).data.text, /\*\*How to say it:\*\*/);
     assert.equal((await post('/api/ask', 'hi', { 'Content-Type': 'text/plain' })).status, 415);
   });
 
@@ -187,7 +191,9 @@ describe('cue card server', () => {
     assert.equal(start.data.trigger, 'auto');
     assert.equal(start.data.who, 'Maya Chen');
     assert.equal(start.data.question, 'Will search still ship in January?');
-    assert.match(events.find((e) => e.event === 'ask-done').data.text, /Say:/);
+    const done = events.find((e) => e.event === 'ask-done').data.text;
+    assert.match(done, /Say:/);
+    assert.match(done, /\*\*Heard as:\*\* Will search still ship in January\?/, 'questions from captions are corrected and shown');
     await post('/api/settings', { autoAnswer: false });
   });
 
@@ -210,13 +216,52 @@ describe('cue card server', () => {
     assert.equal(connected.project.hasClaudeMd, true);
 
     process.env.FAKE_CLAUDE_MODE = 'echo';
-    const events = await readStream(await post('/api/ask', { question: 'what does the project say?' }));
+    const quick = await readStream(await post('/api/ask', { question: 'what does the project say?' }));
+    const events = await readStream(await post('/api/ask', { question: 'what does the project say?', deep: true }));
     delete process.env.FAKE_CLAUDE_MODE;
+    const quickText = quick.at(-1).data.text;
+    assert.ok(!quickText.includes('--add-dir'), 'the quick pass reads no files');
+    assert.match(quickText, /--tools {2}--system-prompt You write live answer cards/);
+    assert.match(quickText, /--effort low/, 'balanced speed: low effort');
     const text = events.at(-1).data.text;
     assert.ok(text.includes(`--add-dir ${project}`), text);
     assert.ok(text.endsWith('claudemd=1'), 'the project CLAUDE.md is loaded');
     const config = JSON.parse(await fs.readFile(path.join(workspace, 'copilot.config.json'), 'utf8'));
     assert.equal(config.project, project);
+  });
+
+  test('a question the notes answer stays quick, and a project search is offered', async () => {
+    const events = await readStream(await post('/api/ask', { question: 'budget?' }));
+    assert.ok(!events.some((e) => e.event === 'deep'));
+    assert.equal(events.at(-1).data.pass, 'quick');
+    assert.equal(events.at(-1).data.canSearch, true);
+  });
+
+  test('a question not in the notes: the quick card says so, then the project search answers it', async () => {
+    const events = await readStream(await post('/api/ask', { question: 'What does the 2027 roadmap commit to?' }));
+    const names = events.map((e) => e.event);
+    assert.ok(names.includes('deep'), names.join(' '));
+    assert.match(events.find((e) => e.event === 'deep').data.quick, /not in my notes/);
+    assert.ok(names.indexOf('deep') < names.indexOf('tool'), 'the search starts after the quick pass');
+    const done = events.at(-1);
+    assert.equal(done.event, 'done');
+    assert.equal(done.data.pass, 'deep');
+    assert.match(done.data.text, /docs\/roadmap\.md/);
+  });
+
+  test('answer speed: fastest uses Haiku 4.5 with thinking off for the quick pass', async () => {
+    const { settings } = await (await post('/api/settings', { speed: 'fast' })).json();
+    assert.equal(settings.speed, 'fast');
+    process.env.FAKE_CLAUDE_MODE = 'echo';
+    const events = await readStream(await post('/api/ask', { question: 'budget?' }));
+    delete process.env.FAKE_CLAUDE_MODE;
+    assert.equal(events[0].data.model, 'claude-haiku-4-5');
+    const text = events.at(-1).data.text;
+    assert.match(text, /--model claude-haiku-4-5/);
+    assert.match(text, /thinking=0;/);
+    assert.ok(!text.includes('--effort'), 'no effort flag for Haiku 4.5');
+    const unknown = await (await post('/api/settings', { speed: 'turbo' })).json();
+    assert.equal(unknown.settings.speed, 'balanced', 'an unknown speed falls back to balanced');
   });
 
   test('settings are validated and saved to copilot.config.json', async () => {
@@ -246,7 +291,7 @@ describe('cue card server', () => {
     const events = await readStream(await post('/api/prep', { details: 'Atlas check-in: budget and launch date', attendees: ['tom', 'Maya Chen'] }));
     const done = events.at(-1);
     assert.equal(done.event, 'done');
-    const brief = `meetings/${today}-fake-prep.md`;
+    const brief = `meetings/${today}-fake-brief.md`;
     assert.ok(done.data.changed.includes(brief), JSON.stringify(done.data.changed));
     const file = await (await get(`/api/file?path=${encodeURIComponent(brief)}`)).json();
     assert.match(file.text, /^# Brief/);
@@ -274,6 +319,23 @@ describe('cue card server', () => {
     assert.equal((await post('/api/notes', { text: ' ' })).status, 400);
     const state = await (await get('/api/state')).json();
     assert.equal(state.live.notes.at(-1).text, 'Focus on the POC price');
+  });
+
+  test('wrap-up nudge: a long stretch of my own talking, cleared when someone else speaks', async () => {
+    const watching = watchEvents(server, (events) => events.filter((e) => e.event === 'nudge').length >= 2);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const long = Array.from({ length: 80 }, (_, i) => `word${i}`).join(' ');
+    const call = { platform: 'meet', title: 'Atlas check-in', meetingKey: 'meet:/abc', inMeeting: true, captionsOn: true };
+    await ingest({ ...call, events: [{ id: 'w.0', speaker: 'You', text: long, final: true }] });
+    await ingest({ ...call, events: [{ id: 'w.1', speaker: 'Tom Okafor', text: 'Thanks, that is clear.', final: true }] });
+    const nudges = (await watching).filter((e) => e.event === 'nudge');
+    assert.equal(nudges[0].data.kind, 'wrap-up');
+    assert.ok(nudges[0].data.words >= 80);
+    assert.equal(nudges[1].data.kind, 'clear');
+    const state = await (await get('/api/state')).json();
+    assert.ok(state.live.talk.myWords >= 80);
+    assert.ok(state.live.talk.longestRun >= 80);
+    assert.equal(state.live.talk.myRun, 0, 'Tom spoke, so my stretch ended');
   });
 
   test('file endpoint: only Markdown and text inside the workspace', async () => {

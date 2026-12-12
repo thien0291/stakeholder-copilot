@@ -178,6 +178,43 @@ code { font-size: 0.92em; padding: 0 0.25em; border-radius: 4px; background: col
 }
 .coach strong { font-family: var(--condensed); color: var(--cue-go); flex: none; }
 
+/* Listening in the room (in-person meetings) ------------------------------- */
+.listen {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  padding: 2px clamp(14px, 3vw, 32px) 4px;
+}
+.listen-toggle {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 14px 6px 11px;
+  border: 1px solid var(--desk-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--desk-ink);
+  cursor: pointer;
+}
+.listen-toggle::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--cue-off); }
+.listen-toggle[aria-pressed="true"] { border-color: var(--cue-error); }
+.listen-toggle[aria-pressed="true"]::before { background: var(--cue-error); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cue-error) 35%, transparent); }
+.listen-lang { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; color: var(--desk-muted); }
+.listen-speaker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.listen-status { margin: 0; flex: 1 1 18rem; font-size: 0.86rem; color: var(--desk-muted); }
+.listen-status:empty { display: none; }
+
+/* How much I'm talking, quietly, after the room chips. */
+.talk-share { margin: 0 0 0 auto; font-size: 0.86rem; color: var(--desk-muted); }
+
+/* The wrap-up nudge: amber, like the standby light, above the card. */
+.nudge {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--cue-standby) 55%, transparent);
+  background: color-mix(in srgb, var(--cue-standby) 16%, var(--desk));
+  color: var(--desk-ink);
+  font-weight: 600;
+}
+.nudge::before { content: "●"; margin-right: 8px; color: var(--cue-standby); }
+
 /* Layout ------------------------------------------------------------------ */
 .layout {
   display: grid;
@@ -211,6 +248,9 @@ code { font-size: 0.92em; padding: 0 0.25em; border-radius: 4px; background: col
 .field dd { margin: 0; font-size: 1.06rem; overflow-wrap: anywhere; }
 .field-say { grid-template-columns: minmax(0, 1fr); padding-top: 14px; }
 .field-say dd { font-size: clamp(1.45rem, 1.05rem + 1.45vw, 2.05rem); line-height: 1.27; font-weight: 600; text-wrap: pretty; max-width: 30em; }
+/* What they really want to know: the line to read before answering. */
+.field-want dd { font-style: italic; color: var(--card-muted); }
+.field-want[hidden] { display: none; }
 .field-source { border-bottom: 0; }
 .field-source dd { font-size: 0.9rem; color: var(--card-muted); }
 .card[data-state="standby"] .field dd:empty::after { content: "…"; color: var(--card-muted); }

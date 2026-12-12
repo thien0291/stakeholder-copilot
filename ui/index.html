@@ -40,15 +40,31 @@
     <section class="room" aria-labelledby="room-label">
       <h2 class="room-label" id="room-label">In the room</h2>
       <div class="room-chips" id="room-chips"></div>
+      <p class="talk-share" id="talk-share" hidden></p>
       <div class="newcomers" id="newcomers" hidden>
         <span class="room-label">New voices</span>
         <div class="room-chips" id="newcomer-chips"></div>
       </div>
     </section>
+    <section class="listen" id="listen" aria-label="In-person meeting">
+      <button type="button" class="listen-toggle" id="listen-toggle" aria-pressed="false">Listen in the room</button>
+      <label class="listen-lang">Language
+        <select id="listen-lang">
+          <option value="vi-VN">Tiếng Việt</option>
+          <option value="en-US">English</option>
+        </select>
+      </label>
+      <div class="listen-speaker" id="listen-speaker" hidden>
+        <span class="room-label" id="speaker-label">Speaking now</span>
+        <div class="room-chips" id="speaker-chips" role="radiogroup" aria-labelledby="speaker-label"></div>
+      </div>
+      <p class="listen-status" id="listen-status" aria-live="polite"></p>
+    </section>
     <p class="coach" id="coach" hidden></p>
 
     <div class="layout">
       <section class="stage" aria-label="Answer">
+        <p class="nudge" id="nudge" role="status" hidden></p>
         <article class="card" id="card" data-state="idle" aria-live="polite" aria-busy="false">
           <header class="card-head">
             <p class="card-who" id="card-who">No question yet</p>
@@ -61,8 +77,9 @@
               <p>With an empty box, Enter answers the latest question in the transcript. Turn on automatic answers below to have a card ready before you look.</p>
             </div>
             <dl class="card-fields" id="card-fields" hidden>
+              <div class="field field-want" id="field-want"><dt>They want to know</dt><dd id="f-want"></dd></div>
               <div class="field field-say"><dt>Say</dt><dd id="f-say"></dd></div>
-              <div class="field"><dt>Why it lands</dt><dd id="f-why"></dd></div>
+              <div class="field field-how"><dt>How to say it</dt><dd id="f-how"></dd></div>
               <div class="field"><dt>If they push</dt><dd id="f-push"></dd></div>
               <div class="field field-source"><dt>Source</dt><dd id="f-source"></dd></div>
             </dl>
@@ -72,6 +89,7 @@
           <footer class="card-foot">
             <p class="card-meta" id="card-meta"></p>
             <span class="card-actions">
+              <button type="button" class="quiet" id="search-project" hidden>Search the project</button>
               <button type="button" class="quiet" id="refine" hidden>Refine</button>
               <button type="button" class="quiet" id="copy-say" hidden>Copy answer</button>
             </span>
@@ -242,6 +260,14 @@
 
       <section class="setting-group">
         <h2>Live help</h2>
+        <label>Answer speed
+          <select id="set-speed">
+            <option value="fast">Fastest: first words in about 2 seconds, weaker at fixing misheard words</option>
+            <option value="balanced">Balanced: first words in about 7 seconds</option>
+            <option value="thorough">Thorough: about 10 to 20 seconds, the most careful</option>
+          </select>
+        </label>
+        <p class="hint">Every answer starts from your notes and briefs. When those don't have it, Claude searches the connected project, which adds 10 to 20 seconds.</p>
         <label class="check"><input type="checkbox" id="set-auto"> Answer automatically when someone asks a question</label>
         <label class="check"><input type="checkbox" id="set-insights"> Keep a live read of the room</label>
         <label>Refresh the live read every

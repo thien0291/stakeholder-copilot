@@ -10,6 +10,7 @@ const fileStamp = (date) =>
   `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
 
 const PARTIAL_TTL_MS = 20_000;
+export const wordCount = (text) => String(text ?? '').trim().split(/\s+/).filter(Boolean).length;
 export const EXTENSION_TTL_MS = 15_000;
 
 export function slugify(text) {
@@ -27,12 +28,16 @@ export function slugify(text) {
 }
 
 const VI_QUESTION = /(không|chưa|bao giờ|bao nhiêu|thế nào|tại sao|vì sao|được không|phải không|nhỉ|hả)\s*[?.!]?$/i;
+const EN_QUESTION = /^(what|how|when|why|where|who|which|whose|can|could|do|does|did|is|are|was|were|will|would|should|have|has)\b/i;
 
-/** Good enough for captions: Meet and Teams punctuate English questions; Vietnamese gets a word list. */
+/**
+ * Good enough for captions: Meet and Teams punctuate English questions; Vietnamese gets a word list.
+ * Speech heard in the room often has no "?", so an English question word at the start of a longer line counts too.
+ */
 export function looksLikeQuestion(text) {
   const t = String(text ?? '').trim();
   if (t.length < 6) return false;
-  return t.includes('?') || VI_QUESTION.test(t);
+  return t.includes('?') || VI_QUESTION.test(t) || (EN_QUESTION.test(t) && wordCount(t) >= 4);
 }
 
 /**
@@ -47,6 +52,7 @@ export class LiveMeeting extends EventEmitter {
     this.transcriptPath = path.resolve(workspace, transcriptFile);
     this.resolveSpeaker = resolveSpeaker;
     this.extension = null;
+    this.roomSeenAt = 0; // the cue card listening in the room (an in-person meeting)
     this.reset();
   }
 
@@ -58,6 +64,42 @@ export class LiveMeeting extends EventEmitter {
     this.speakers = new Map();
     this.insights = null;
     this.notes = [];
+    // How much I talk: totals, my current uninterrupted stretch, and my longest one.
+    this.talk = { myWords: 0, otherWords: 0, myRun: 0, longestRun: 0 };
+    this.finalCount = 0; // final lines so far, to tell my live caption from one left over before someone else spoke
+    this.otherAt = 0;
+  }
+
+  countTalk(line) {
+    const n = wordCount(line.text);
+    this.finalCount += 1;
+    if (!line.me) this.otherAt = this.finalCount;
+    if (line.me) {
+      this.talk.myWords += n;
+      this.talk.myRun += n;
+      this.talk.longestRun = Math.max(this.talk.longestRun, this.talk.myRun);
+    } else {
+      this.talk.otherWords += n;
+      this.talk.myRun = 0;
+    }
+  }
+
+  /** My current stretch of talking, including what I'm saying right now. */
+  currentRun() {
+    let run = this.talk.myRun;
+    for (const partial of this.partials.values()) {
+      if (partial.me) {
+        if (partial.at >= this.otherAt) run += wordCount(partial.text);
+      } else if (wordCount(partial.text) >= 3) {
+        return 0; // someone else has started talking
+      }
+    }
+    return run;
+  }
+
+  talkSummary() {
+    const total = this.talk.myWords + this.talk.otherWords;
+    return { ...this.talk, myRun: this.currentRun(), myShare: total ? Math.round((100 * this.talk.myWords) / total) : 0 };
   }
 
   /** Your own notes for this meeting, kept next to live.txt and archived with it. */
@@ -101,7 +143,10 @@ export class LiveMeeting extends EventEmitter {
       const who = this.resolveSpeaker(parsed.speaker || 'Unknown');
       return { id: `file-${index}`, time: parsed.time || '', speaker: who.name, text: parsed.text, me: who.me };
     });
-    for (const line of this.lines) this.countSpeaker(line.speaker, line.me, 1);
+    for (const line of this.lines) {
+      this.countSpeaker(line.speaker, line.me, 1);
+      this.countTalk(line);
+    }
     try {
       this.notes = (await fs.readFile(this.notesPath, 'utf8'))
         .split(/\r?\n/)
@@ -149,15 +194,20 @@ export class LiveMeeting extends EventEmitter {
     const platform = clip(payload.platform, 24);
     const title = clip(payload.title, 160).trim();
     const key = clip(payload.meetingKey, 240);
-    this.extension = {
-      platform,
-      title,
-      url: clip(payload.url, 400),
-      captionsOn: payload.captionsOn === true,
-      inMeeting: payload.inMeeting === true,
-      selfName: clip(payload.selfName, 80).trim(),
-      seenAt: now,
-    };
+    if (platform === 'room') {
+      // Lines heard by the cue card itself; the extension's own status stays as it was.
+      this.roomSeenAt = now;
+    } else {
+      this.extension = {
+        platform,
+        title,
+        url: clip(payload.url, 400),
+        captionsOn: payload.captionsOn === true,
+        inMeeting: payload.inMeeting === true,
+        selfName: clip(payload.selfName, 80).trim(),
+        seenAt: now,
+      };
+    }
 
     // Only captions (not a bare heartbeat) may switch meetings: another tab that's still open
     // must not reset the meeting in progress.
@@ -194,8 +244,9 @@ export class LiveMeeting extends EventEmitter {
         this.lines.push(line);
         added.push(line);
         this.countSpeaker(who.name, who.me, 1);
+        this.countTalk(line);
       } else if (text) {
-        this.partials.set(id, { id, speaker: who.name, text, me: who.me, updatedAt: now });
+        this.partials.set(id, { id, speaker: who.name, text, me: who.me, updatedAt: now, at: this.finalCount });
         if (!this.speakers.has(who.name)) this.countSpeaker(who.name, who.me, 0);
         partialsChanged = true;
       }
@@ -219,6 +270,7 @@ export class LiveMeeting extends EventEmitter {
       this.lines.push(line);
       added.push(line);
       this.countSpeaker(who.name, who.me, 1);
+      this.countTalk(line);
     }
     if (added.length) {
       await this.persist(added);
@@ -280,7 +332,9 @@ export class LiveMeeting extends EventEmitter {
 
   status(now = Date.now()) {
     return {
-      meeting: { title: this.meeting.title, platform: this.meeting.platform, startedAt: this.meeting.startedAt, lines: this.lines.length },
+      meeting: { key: this.meeting.key, title: this.meeting.title, platform: this.meeting.platform, startedAt: this.meeting.startedAt, lines: this.lines.length },
+      talk: this.talkSummary(),
+      room: { listening: now - this.roomSeenAt < EXTENSION_TTL_MS },
       extension: this.extension ? { ...this.extension, connected: now - this.extension.seenAt < EXTENSION_TTL_MS } : null,
     };
   }

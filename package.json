@@ -1,6 +1,6 @@
 {
   "name": "stakeholder-copilot",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "An honest, open-source meeting copilot on top of Claude Code: know who's in the room, answer first, and get better after every meeting.",
   "type": "module",
   "bin": {

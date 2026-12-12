@@ -6,7 +6,8 @@ import { loadStakeholders, findStakeholder, normalize, toProfile } from './stake
 import { readTail, parseLine } from './transcript.js';
 import { readSkill, readFactsInline, TEMPLATE_DIR } from './workspace.js';
 import { buildAskInput, buildTaskInput, today } from './prompts.js';
-import { runClaude, askArgs, taskArgs, insightsArgs, checkClaude, checkAuth } from './claude.js';
+import { runClaude, askArgs, quickArgs, taskArgs, insightsArgs, checkClaude, checkAuth } from './claude.js';
+import { notInNotes } from '../ui/card.js';
 import { LiveMeeting, looksLikeQuestion, slugify } from './live.js';
 import { listClaudeProjects, checkProjectPath } from './projects.js';
 import { INSIGHTS_SYSTEM_PROMPT, buildInsightsInput, parseInsights } from './insights.js';
@@ -16,6 +17,7 @@ const BRIEF_INLINE_LIMIT = 24_000;
 import { HttpError, friendlyError } from './errors.js';
 
 const AUTO_ANSWER_COOLDOWN_MS = 20_000;
+const WRAP_UP_WORDS = 75; // about 25-30 seconds of talking without a break
 const TICK_MS = 5_000;
 const SKIP_DIRS = new Set(['transcripts', '.claude', '.git', 'node_modules']);
 const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
@@ -92,12 +94,14 @@ export class Copilot extends EventEmitter {
     await this.live.load();
     this.insightsMark = this.live.lines.length;
     this.live.on('transcript', (data) => {
-      this.broadcast('transcript', data);
+      this.broadcast('transcript', { ...data, talk: this.live.talkSummary() });
       this.onNewLines(data.lines);
+      this.checkWrapUp();
     });
     this.live.on('meeting', (data) => {
       this.insightsMark = 0;
       this.insightsAt = 0;
+      this.nudged = false;
       this.broadcast('meeting', { ...data, status: this.live.status() });
     });
     this.timer = setInterval(() => {
@@ -138,6 +142,18 @@ export class Copilot extends EventEmitter {
     const due = Date.now() - this.insightsAt >= this.cfg.insightsEverySeconds * 1000;
     if (this.cfg.liveInsights && due && !this.insightsRunning && this.live.lines.length - this.insightsMark >= 3) {
       await this.runInsights().catch(() => {});
+    }
+  }
+
+  /** Nudge me to land the point when I've been talking too long; clear it when someone else speaks. */
+  checkWrapUp() {
+    const run = this.live.currentRun();
+    if (run >= WRAP_UP_WORDS && !this.nudged) {
+      this.nudged = true;
+      this.broadcast('nudge', { kind: 'wrap-up', words: run });
+    } else if (run < WRAP_UP_WORDS && this.nudged) {
+      this.nudged = false;
+      this.broadcast('nudge', { kind: 'clear', words: run });
     }
   }
 
@@ -192,6 +208,32 @@ export class Copilot extends EventEmitter {
     }
   }
 
+  /** The newest prep brief from the last 36 hours, so live answers can reuse prepared answers. */
+  async recentPrepBrief() {
+    const dir = path.join(this.workspace, 'meetings');
+    let names = [];
+    try {
+      names = (await fs.readdir(dir)).filter((name) => name.endsWith('-brief.md'));
+    } catch {
+      return '';
+    }
+    let newest = null;
+    for (const name of names) {
+      try {
+        const stat = await fs.stat(path.join(dir, name));
+        if (Date.now() - stat.mtimeMs < 36 * 3600_000 && (!newest || stat.mtimeMs > newest.mtime)) newest = { name, mtime: stat.mtimeMs };
+      } catch {
+        // vanished
+      }
+    }
+    if (!newest) return '';
+    try {
+      return (await fs.readFile(path.join(dir, newest.name), 'utf8')).slice(0, 8000);
+    } catch {
+      return '';
+    }
+  }
+
   /** my-notes.md: things you want Claude to know from your point of view, across meetings. */
   async myNotes() {
     try {
@@ -230,7 +272,7 @@ export class Copilot extends EventEmitter {
   }
 
   // ---------------------------------------------------------------- answer cards
-  async planAsk({ question = '', heard = false, who = '', useTranscript = true, trigger = 'manual', hint = '' } = {}) {
+  async planAsk({ question = '', heard = false, who = '', useTranscript = true, trigger = 'manual', hint = '', deep = false } = {}) {
     const cfg = this.cfg;
     const [people, tail, skill, facts, project] = await Promise.all([
       loadStakeholders(this.workspace),
@@ -243,12 +285,13 @@ export class Copilot extends EventEmitter {
       throw new HttpError(400, 'Type the question. There is no live transcript to read it from.');
     }
     const person = who ? findStakeholder(people, who) : null;
-    const brief = await this.projectBrief(project);
-    const myNotes = await this.myNotes();
+    const [brief, myNotes, prepBrief] = await Promise.all([this.projectBrief(project), this.myNotes(), this.recentPrepBrief()]);
     const meetingNotes = this.live.notes.map((note) => `[${note.time}] ${note.text}`);
-    const input = buildAskInput({ skill, facts, brief, hint, meetingNotes, myNotes, question, heard, who, person, transcriptLines: tail.lines, me: cfg.me, today: today(), project });
+    const params = { skill, facts, brief, prepBrief, hint, meetingNotes, myNotes, question, heard, who, person, transcriptLines: tail.lines, me: cfg.me, today: today(), project };
     return {
-      input,
+      params,
+      deep: Boolean(deep),
+      input: buildAskInput({ ...params, mode: 'deep' }),
       project,
       model: cfg.models.ask,
       trigger,
@@ -263,34 +306,73 @@ export class Copilot extends EventEmitter {
     const controller = new AbortController();
     this.currentAsk = controller;
     const started = Date.now();
+    const speed = this.speedProfile();
     emit('start', {
-      model: plan.model,
+      model: plan.deep ? plan.model : speed.quickModel,
+      pass: plan.deep ? 'deep' : 'quick',
       who: plan.who,
       question: plan.question,
       trigger: plan.trigger,
       transcriptLines: plan.transcriptLines,
       project: plan.project?.name ?? null,
     });
+    const forward = (event) => {
+      if (event.type !== 'result') emit(event.type, event);
+    };
     try {
+      let quickText = '';
+      if (!plan.deep) {
+        // Quick pass: no tools, everything already in the prompt. Usually enough.
+        const quick = await runClaude({
+          cwd: this.workspace,
+          args: quickArgs(speed.quickModel, { effort: speed.quickEffort }),
+          env: speed.quickEnv,
+          input: buildAskInput({ ...plan.params, mode: 'quick' }),
+          signal: controller.signal,
+          timeoutMs: 90_000,
+          onEvent: forward,
+        });
+        if (quick.aborted) {
+          emit('cancelled', {});
+          return;
+        }
+        if (!quick.result?.ok) {
+          emit('error', { message: friendlyError(quick.result?.text || 'Claude did not return an answer.') });
+          return;
+        }
+        if (!plan.project || !notInNotes(quick.result.text)) {
+          emit('done', { text: quick.result.text, durationMs: Date.now() - started, costUsd: quick.result.costUsd, turns: quick.result.turns, pass: 'quick', model: speed.quickModel, canSearch: Boolean(plan.project) });
+          return;
+        }
+        quickText = quick.result.text;
+        emit('deep', { quick: quickText, model: plan.model });
+      }
+      // Deep pass: search the connected project's files.
       const { aborted, result } = await runClaude({
         cwd: this.workspace,
-        args: askArgs(plan.model, { project: plan.project?.path }),
+        args: askArgs(plan.model, { project: plan.project?.path, effort: speed.deepEffort }),
         env: this.claudeEnv(plan.project),
-        input: plan.input,
+        input: buildAskInput({ ...plan.params, mode: 'deep', quickAnswer: quickText }),
         signal: controller.signal,
         timeoutMs: 120_000,
-        onEvent: (event) => {
-          if (event.type !== 'result') emit(event.type, event);
-        },
+        onEvent: forward,
       });
       if (aborted) emit('cancelled', {});
-      else if (result?.ok) emit('done', { text: result.text, durationMs: Date.now() - started, costUsd: result.costUsd, turns: result.turns });
+      else if (result?.ok) emit('done', { text: result.text, durationMs: Date.now() - started, costUsd: result.costUsd, turns: result.turns, pass: 'deep', model: plan.model, canSearch: false });
       else emit('error', { message: friendlyError(result?.text || 'Claude did not return an answer.') });
     } catch (err) {
       emit('error', { message: friendlyError(err.message) });
     } finally {
       if (this.currentAsk === controller) this.currentAsk = null;
     }
+  }
+
+  /** Which model and effort each pass uses, from the "Answer speed" setting. */
+  speedProfile() {
+    const { speed, fastModel, models } = this.cfg;
+    if (speed === 'fast') return { quickModel: fastModel, quickEnv: { ...process.env, MAX_THINKING_TOKENS: '0' }, quickEffort: undefined, deepEffort: 'low' };
+    if (speed === 'thorough') return { quickModel: models.ask, quickEnv: process.env, quickEffort: undefined, deepEffort: undefined };
+    return { quickModel: models.ask, quickEnv: process.env, quickEffort: 'low', deepEffort: 'low' };
   }
 
   stopAsk() {
@@ -312,7 +394,7 @@ export class Copilot extends EventEmitter {
       const input = buildInsightsInput({ people, lines, me: this.cfg.me, title: this.live.meeting.title, brief, notes });
       const { result } = await runClaude({
         cwd: this.workspace,
-        args: insightsArgs(this.cfg.models.insights, INSIGHTS_SYSTEM_PROMPT),
+        args: insightsArgs(this.cfg.models.insights, INSIGHTS_SYSTEM_PROMPT, { effort: 'low' }),
         input,
         timeoutMs: 120_000,
       });
@@ -357,6 +439,7 @@ export class Copilot extends EventEmitter {
     const notes = this.live.insights;
     const title = this.live.meeting.title;
     const myMeetingNotes = this.live.notes.map((note) => `- [${note.time}] ${note.text}`);
+    const talk = this.live.talkSummary();
     if (fromLive) {
       file = await this.live.newMeeting();
       if (!file) throw new HttpError(400, 'There is no transcript to debrief yet.');
@@ -375,6 +458,9 @@ export class Copilot extends EventEmitter {
     const info = await this.briefInfo(project);
     if (info) extras.push(`Project brief: ${info.file} (background on the project; you may add new facts from the meeting to it).`);
     if (fromLive && title) extras.push(`Meeting title: ${title}`);
+    if (fromLive && talk.myWords + talk.otherWords > 0) {
+      extras.push(`Talk share (counted from captions): I spoke ${talk.myShare}% of the words; my longest stretch without a break was ${talk.longestRun} words. Use it in the coaching.`);
+    }
     if (fromLive && notes) extras.push(`Live notes taken during the meeting:\n${formatNotes(notes)}`);
     if (fromLive && myMeetingNotes.length) extras.push(`My own notes during the meeting (my view; use them in the debrief and coaching):\n${myMeetingNotes.join('\n')}`);
     const mine = await this.myNotes();
@@ -495,8 +581,8 @@ export class Copilot extends EventEmitter {
   }
 
   publicSettings() {
-    const { me, meAliases, autoAnswer, liveInsights, insightsEverySeconds, models, project } = this.cfg;
-    return { me, meAliases, autoAnswer, liveInsights, insightsEverySeconds, models, project };
+    const { me, meAliases, autoAnswer, liveInsights, insightsEverySeconds, models, project, speed } = this.cfg;
+    return { me, meAliases, autoAnswer, liveInsights, insightsEverySeconds, models, project, speed };
   }
 
   async saveSettings(body = {}) {
@@ -507,6 +593,7 @@ export class Copilot extends EventEmitter {
     if (typeof body.liveInsights === 'boolean') patch.liveInsights = body.liveInsights;
     if (body.insightsEverySeconds !== undefined) patch.insightsEverySeconds = Number(body.insightsEverySeconds);
     if (body.models && typeof body.models === 'object') patch.models = body.models;
+    if (typeof body.speed === 'string') patch.speed = body.speed;
     this.cfg = await saveConfig(this.workspace, patch);
     this.broadcast('settings', this.publicSettings());
     return this.publicSettings();

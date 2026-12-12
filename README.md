@@ -9,6 +9,18 @@ care about, give the answer first, and get a little better after every meeting.
 > **This is not a cheating tool.** It has no stealth mode and no hidden overlay. Tell people you use an
 > AI note-taker. See [privacy and consent](docs/privacy-and-consent.md).
 
+## New in 0.3: faster, more tactful, and in the room
+
+- **Faster answers:** each card starts from what's already in the prompt (your notes, `facts.md`,
+  the project brief and today's prep brief) and searches the project only when that isn't enough.
+  First words in about 7 to 10 seconds, or about 2 seconds with **Fastest**.
+- **Tactful cards:** every card says what the asker really wants to know, the answer at their level,
+  and one tip on how to say it to this person (what to acknowledge first, what to skip).
+- **Wrap up:** a nudge when you've talked for about 75 words without a break; the debrief coaches you
+  on it.
+- **In-person meetings:** **Listen in the room** uses the browser's speech recognition when there's
+  no call. You tap who is speaking.
+
 ## New in 0.2: live Google Meet and Teams (PoC)
 
 - **Captions in:** a small browser extension reads the meeting's own captions, with speaker names,

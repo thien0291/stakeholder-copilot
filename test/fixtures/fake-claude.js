@@ -2,7 +2,9 @@
 // Stand-in for the `claude` CLI in tests (and for trying the cue card without Claude).
 // Emits the same kind of stream-json lines as `claude -p --output-format stream-json`.
 // Modes (FAKE_CLAUDE_MODE): ok (default) · echo · auth-error · crash · slow
-// It also recognizes the live read (--system-prompt) and prep/debrief (writes files like Claude would).
+// It also recognizes the quick answer pass and the live read (--system-prompt), and prep/debrief
+// (writes files like Claude would). A question about the "2027 roadmap" isn't in the notes, so the quick
+// pass says "not in my notes" and the project search (the deep pass) answers it.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -38,11 +40,34 @@ function finish(text, turns = 2) {
 }
 
 const ANSWER = [
+  '**They want to know:** Whether the project stays inside the approved budget.',
   '**Say:** Yes: the forecast is $42k of the $50k budget (84%), licence included.',
-  '**Why it lands:** Tom tracks variance against the approved budget.',
+  '**How to say it:** Lead with the number: Tom tracks variance against the approved budget.',
   '**If they push:** Only a two-week slip adds cost, about $2.5k.',
   '**Source:** facts.md',
 ].join('\n');
+
+const NOT_FOUND = [
+  '**They want to know:** What the 2027 roadmap commits to.',
+  "**Say:** I don't have the 2027 roadmap in my notes. I'll confirm it after this call.",
+  '**How to say it:** Say it plainly and give a time for the follow-up.',
+  '**If they push:** Offer to send the roadmap today.',
+  '**Source:** not in my notes',
+].join('\n');
+
+const FROM_PROJECT = [
+  '**They want to know:** What the 2027 roadmap commits to.',
+  '**Say:** The 2027 roadmap has two releases: search in March and offline mode in September.',
+  '**How to say it:** Give the two dates first, then offer the document.',
+  '**If they push:** Offline mode depends on the new sync service.',
+  '**Source:** docs/roadmap.md',
+].join('\n');
+
+/** The question as the card should show it when it came from captions. */
+function heardLine(input) {
+  const heard = /Question, as heard in the meeting: "([^"]*)"/.exec(input)?.[1];
+  return heard ? `**Heard as:** ${heard.trim()}\n` : '';
+}
 
 const INSIGHTS = JSON.stringify({
   people: [
@@ -67,7 +92,7 @@ async function runTask(input) {
   emit({ type: 'stream_event', event: { type: 'message_start' } });
   emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'Reading the profiles.' }, { type: 'tool_use', name: 'Read', input: { file_path: 'facts.md' } }] } });
   fs.mkdirSync('meetings', { recursive: true });
-  const file = path.join('meetings', `${today}-fake-${kind}.md`);
+  const file = path.join('meetings', `${today}-fake-${kind === 'prep' ? 'brief' : 'debrief'}.md`);
   const body =
     kind === 'prep'
       ? `# Brief: fake meeting\n\n## My 3 messages\n1. On track.\n2. Inside budget.\n3. Rollback tested on 16 Dec.\n\n| Who | Question | Say |\n|---|---|---|\n| Tom | Budget? | **Yes: $42k of $50k.** |\n`
@@ -94,7 +119,8 @@ process.stdin.on('end', async () => {
 
   if (mode === 'echo') {
     const claudeMd = process.env.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD ?? '';
-    emit({ type: 'result', subtype: 'success', is_error: false, result: `chars=${input.length};args=${args.join(' ')};claudemd=${claudeMd}` });
+    const thinking = process.env.MAX_THINKING_TOKENS ?? '';
+    emit({ type: 'result', subtype: 'success', is_error: false, result: `chars=${input.length};args=${args.join(' ')};thinking=${thinking};claudemd=${claudeMd}` });
     return;
   }
   if (mode === 'auth-error') {
@@ -108,6 +134,13 @@ process.stdin.on('end', async () => {
   }
   if (mode === 'slow') await sleep(5000);
 
+  const quick = (valueAfter('--system-prompt') ?? '').includes('answer cards');
+  if (quick) {
+    const text = heardLine(input) + (/2027 roadmap/i.test(input) ? NOT_FOUND : ANSWER);
+    streamText(text);
+    finish(text, 1);
+    return;
+  }
   if (args.includes('--system-prompt')) {
     streamText(INSIGHTS);
     finish(INSIGHTS, 1);
@@ -117,9 +150,12 @@ process.stdin.on('end', async () => {
     await runTask(input);
     return;
   }
+  // The deep pass: searches files first.
+  const roadmap = /2027 roadmap/i.test(input);
   emit({ type: 'stream_event', event: { type: 'message_start' } });
   emit({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Checking the facts.' } } });
-  emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'Checking the facts.' }, { type: 'tool_use', name: 'Read', input: { file_path: 'facts.md' } }] } });
-  streamText(ANSWER);
-  finish(ANSWER);
+  emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'Checking the facts.' }, roadmap ? { type: 'tool_use', name: 'Grep', input: { pattern: 'roadmap' } } : { type: 'tool_use', name: 'Read', input: { file_path: 'facts.md' } }] } });
+  const text = heardLine(input) + (roadmap ? FROM_PROJECT : ANSWER);
+  streamText(text);
+  finish(text);
 });

@@ -1,6 +1,8 @@
 // Cue card front end. Plain JavaScript, no build step, no dependencies.
 // Everything from the server or Claude is inserted with textContent (never innerHTML).
 
+import { parseCard } from './card.js';
+
 const token = document.querySelector('meta[name="copilot-token"]')?.content ?? '';
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, text) => {
@@ -13,7 +15,7 @@ const el = (tag, className, text) => {
 const MODELS = ['haiku', 'sonnet', 'opus', 'fable'];
 const STANCES = new Set(['supportive', 'neutral', 'skeptical']);
 const CUE_WORDS = { idle: 'Standing by', standby: 'Thinking', go: 'Ready', error: 'Problem', stopped: 'Stopped' };
-const PLATFORM_NAMES = { meet: 'Google Meet', teams: 'Teams' };
+const PLATFORM_NAMES = { meet: 'Google Meet', teams: 'Teams', room: 'In the room' };
 const TABS = ['live', 'prep', 'debrief', 'settings'];
 
 const state = {
@@ -31,9 +33,11 @@ const state = {
   projects: [],
   claude: null,
   transcripts: [],
-  live: { meeting: { lines: 0 }, extension: null, lines: [], partials: [], insights: null },
+  live: { meeting: { lines: 0 }, extension: null, room: null, lines: [], partials: [], insights: null },
   ask: { controller: null, mode: null, model: '' },
   lastAuto: null,
+  lastAsk: null, // the last question asked, so "Search the project" can ask it again
+  heardQuestion: '', // a caption question copied into the box by Refine
   task: { controller: null, kind: null },
 };
 
@@ -181,6 +185,9 @@ function renderMeetingPill() {
       pillState = 'live';
       text = `${app}: ${meeting.title || extension.title || 'live'}`;
     }
+  } else if (listen.on || state.live.room?.listening) {
+    pillState = 'live';
+    text = `In the room: ${listen.on ? 'listening' : 'heard recently'}`;
   } else if (meeting.lines) {
     pillState = 'idle';
     text = `${meeting.title || 'Meeting'}: ${meeting.lines} lines`;
@@ -410,6 +417,7 @@ function renderCoach() {
 
 function renderAllPeople() {
   renderRoom();
+  renderSpeakerChips();
   renderNewcomers();
   renderWho();
   renderPeople();
@@ -417,6 +425,217 @@ function renderAllPeople() {
 }
 
 setInterval(renderRoom, 4000); // fade the "speaking" ring
+
+// ---------------------------------------------------------------- listen in the room (in-person meetings)
+// The browser's own speech recognition turns what it hears into transcript lines. It can't tell
+// voices apart, so "Speaking now" says who is talking. Chrome sends the audio to Google for this,
+// Edge to Microsoft: the status line says so when listening starts.
+const speechApi = () => window.SpeechRecognition || window.webkitSpeechRecognition || null;
+const LANG_KEY = 'stakeholder-copilot.listen-lang';
+const listen = {
+  rec: null,
+  on: false,
+  key: '',
+  run: 0, // one recognition session; the browser ends them now and then, and they restart
+  speaker: '', // '' = someone in the room, 'me' = me, or a person's name
+  speakerOf: new Map(), // result index -> who was speaking when it started
+  pending: new Map(), // partial lines waiting to be sent
+  timer: null,
+  heartbeat: null,
+  failures: 0, // sessions that ended within 2 seconds in a row: the browser keeps refusing
+};
+
+const speakerName = () => (listen.speaker === 'me' ? state.me || 'Me' : listen.speaker || 'Someone in the room');
+
+function renderSpeakerChips() {
+  const people = state.people.filter((person) => state.room.has(person.id));
+  const choices = [
+    { value: '', label: 'Someone in the room' },
+    { value: 'me', label: 'Me' },
+    ...people.map((person) => ({ value: person.name, label: firstName(person.name) })),
+  ];
+  if (listen.speaker && listen.speaker !== 'me' && !people.some((person) => person.name === listen.speaker)) listen.speaker = '';
+  $('speaker-chips').replaceChildren(
+    ...choices.map((choice) => {
+      const chip = el('button', 'chip', choice.label);
+      chip.type = 'button';
+      chip.setAttribute('role', 'radio');
+      chip.setAttribute('aria-checked', String(listen.speaker === choice.value));
+      chip.setAttribute('aria-pressed', String(listen.speaker === choice.value));
+      chip.addEventListener('click', () => setSpeaker(choice.value));
+      return chip;
+    }),
+  );
+}
+
+function setSpeaker(value) {
+  if (listen.speaker === value) return;
+  listen.speaker = value;
+  renderSpeakerChips();
+  // End the current sentence so its words stay with the person who said them; listening restarts.
+  if (listen.on) listen.rec?.stop();
+}
+
+function roomMeetingKey() {
+  const { meeting, extension } = state.live;
+  if (meeting.platform === 'room' && meeting.key) return meeting.key; // carry on with this in-person meeting
+  if (extension?.connected && extension.inMeeting && meeting.key) return meeting.key; // add the room to the call
+  return `room:${Date.now()}`;
+}
+
+async function sendRoom(events) {
+  try {
+    await fetch('/api/ingest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ platform: 'room', title: 'In-person meeting', meetingKey: listen.key, inMeeting: true, captionsOn: true, events }),
+    });
+  } catch {
+    $('listen-status').textContent = "Can't reach the cue card server.";
+  }
+}
+
+function flushPartials() {
+  listen.timer = null;
+  const events = [...listen.pending.values()];
+  listen.pending.clear();
+  if (events.length) sendRoom(events);
+}
+
+function onSpeech(event) {
+  const finals = [];
+  for (let i = event.resultIndex; i < event.results.length; i += 1) {
+    const result = event.results[i];
+    const text = result[0]?.transcript?.trim() ?? '';
+    if (!listen.speakerOf.has(i)) listen.speakerOf.set(i, speakerName());
+    const id = `room-${listen.key}-${listen.run}-${i}`;
+    const line = { id, speaker: listen.speakerOf.get(i), text, final: result.isFinal };
+    if (result.isFinal) {
+      listen.pending.delete(id);
+      finals.push(line);
+    } else if (text) {
+      listen.pending.set(id, line);
+    }
+  }
+  if (finals.length) sendRoom(finals);
+  if (listen.pending.size && !listen.timer) listen.timer = setTimeout(flushPartials, 250);
+}
+
+const SPEECH_ERRORS = {
+  'not-allowed': 'The browser blocked the microphone. Allow it for this page (the icon in the address bar), then try again.',
+  'service-not-allowed': 'This browser does not allow speech recognition here. Try Chrome or Edge.',
+  'audio-capture': 'No microphone found.',
+  'language-not-supported': 'This browser cannot recognise that language.',
+};
+
+function startRecognizer() {
+  const Recognition = speechApi();
+  const rec = new Recognition();
+  rec.lang = $('listen-lang').value;
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  rec.onresult = onSpeech;
+  rec.onerror = (event) => {
+    if (event.error === 'no-speech' || event.error === 'aborted') return; // silence: it restarts
+    const message = SPEECH_ERRORS[event.error];
+    if (message) {
+      stopListening(message);
+    } else if (event.error === 'network') {
+      $('listen-status').textContent = "The browser's speech service can't be reached. Retrying… Check the internet connection.";
+    } else {
+      $('listen-status').textContent = `Speech recognition problem: ${event.error}. Retrying…`;
+    }
+  };
+  const startedAt = Date.now();
+  rec.onend = () => {
+    if (listen.rec !== rec) return;
+    flushPartials();
+    if (!listen.on) return;
+    listen.failures = Date.now() - startedAt < 2000 ? listen.failures + 1 : 0;
+    if (listen.failures > 8) {
+      stopListening('Listening stopped: the browser keeps ending speech recognition. Press Listen in the room to try again.');
+      return;
+    }
+    // The browser ends recognition after a pause or about a minute: start a new session.
+    listen.run += 1;
+    listen.speakerOf = new Map();
+    setTimeout(() => {
+      if (listen.on && listen.rec === rec) {
+        try {
+          listen.rec = startRecognizer();
+        } catch (err) {
+          stopListening(`Listening stopped: ${err.message}`);
+        }
+      }
+    }, 300);
+  };
+  rec.start();
+  return rec;
+}
+
+function startListening() {
+  if (!speechApi()) {
+    $('listen-status').textContent = 'This browser has no speech recognition. Use Chrome or Edge.';
+    return;
+  }
+  listen.key = roomMeetingKey();
+  listen.run = 0;
+  listen.failures = 0;
+  listen.speakerOf = new Map();
+  try {
+    listen.on = true;
+    listen.rec = startRecognizer();
+  } catch (err) {
+    stopListening(`Can't start listening: ${err.message}`);
+    return;
+  }
+  sendRoom([]);
+  listen.heartbeat = setInterval(() => sendRoom([]), 5000);
+  const service = /Edg\//.test(navigator.userAgent) ? 'Microsoft' : 'Google';
+  $('listen-status').textContent = `Listening. Your browser sends the audio to ${service} to turn it into text. Tell everyone in the room.`;
+  renderListen();
+}
+
+function stopListening(message = '') {
+  listen.on = false;
+  const rec = listen.rec;
+  listen.rec = null;
+  try {
+    rec?.stop();
+  } catch {
+    // already stopped
+  }
+  clearInterval(listen.heartbeat);
+  listen.heartbeat = null;
+  flushPartials();
+  $('listen-status').textContent = message;
+  renderListen();
+}
+
+function renderListen() {
+  $('listen-toggle').setAttribute('aria-pressed', String(listen.on));
+  $('listen-toggle').textContent = listen.on ? 'Stop listening' : 'Listen in the room';
+  $('listen-speaker').hidden = !listen.on;
+  $('listen-lang').disabled = listen.on;
+  renderSpeakerChips();
+  renderMeetingPill();
+}
+
+$('listen-toggle').addEventListener('click', () => (listen.on ? stopListening('Stopped listening.') : startListening()));
+try {
+  const saved = localStorage.getItem(LANG_KEY);
+  if (saved) $('listen-lang').value = saved;
+} catch {
+  // private mode
+}
+$('listen-lang').addEventListener('change', () => {
+  try {
+    localStorage.setItem(LANG_KEY, $('listen-lang').value);
+  } catch {
+    // private mode
+  }
+});
 
 // ---------------------------------------------------------------- transcript
 function lineItem(line, partial) {
@@ -446,27 +665,6 @@ function renderTranscript() {
 }
 
 // ---------------------------------------------------------------- the answer card
-const LABELS = { 'heard as': 'heard', say: 'say', 'why it lands': 'why', 'if they push': 'push', source: 'source' };
-const LABEL_LINE = /^\s*(?:[-*]\s+)?\**\s*(heard as|say|why it lands|if they push|source)\s*\**\s*:\s*\**\s*(.*)$/i;
-
-function parseCard(text) {
-  const fields = { heard: '', say: '', why: '', push: '', source: '' };
-  let current = null;
-  let found = false;
-  for (const line of String(text).split(/\r?\n/)) {
-    const match = LABEL_LINE.exec(line);
-    if (match) {
-      current = LABELS[match[1].toLowerCase()];
-      fields[current] = match[2];
-      found = true;
-    } else if (current && line.trim()) {
-      fields[current] = `${fields[current]} ${line.trim()}`;
-    }
-  }
-  const clean = (value) => value.replace(/\*\*/g, '').trim();
-  return found ? { fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, clean(v)])) } : { raw: String(text).trim() };
-}
-
 function renderAnswer(text) {
   const parsed = parseCard(text);
   if (parsed.fields) {
@@ -474,8 +672,10 @@ function renderAnswer(text) {
     if (parsed.fields.heard) $('card-question').textContent = `Heard as: “${parsed.fields.heard.replace(/^["“]|["”]$/g, '')}”`;
     $('card-fields').hidden = false;
     $('card-raw').hidden = true;
+    $('f-want').textContent = parsed.fields.want;
+    $('field-want').hidden = !parsed.fields.want;
     $('f-say').textContent = parsed.fields.say;
-    $('f-why').textContent = parsed.fields.why;
+    $('f-how').textContent = parsed.fields.how;
     $('f-push').textContent = parsed.fields.push;
     $('f-source').textContent = parsed.fields.source;
   } else if (parsed.raw) {
@@ -518,20 +718,25 @@ function startCard({ label, question }) {
   $('card-error').hidden = true;
   $('card-raw').hidden = true;
   $('card-fields').hidden = false;
-  for (const id of ['f-say', 'f-why', 'f-push', 'f-source']) $(id).textContent = '';
+  for (const id of ['f-want', 'f-say', 'f-how', 'f-push', 'f-source']) $(id).textContent = '';
+  $('field-want').hidden = false;
   $('card-meta').textContent = '';
   $('copy-say').hidden = true;
   $('refine').hidden = true;
+  $('search-project').hidden = true;
   setRunning(true);
 }
 
-function finishCard({ durationMs }) {
+function finishCard({ durationMs, model, pass, canSearch }) {
   setCue('go');
   $('card').setAttribute('aria-busy', 'false');
   $('card-activity').textContent = '';
   const seconds = Number.isFinite(durationMs) ? `${(durationMs / 1000).toFixed(1)} s` : '';
   const how = state.ask.mode === 'auto' ? 'automatic' : '';
-  $('card-meta').textContent = [state.ask.model, seconds, how].filter(Boolean).join(', ');
+  const where = pass === 'deep' ? 'searched the project' : pass === 'quick' ? 'from your notes and briefs' : '';
+  $('card-meta').textContent = [model || state.ask.model, seconds, where, how].filter(Boolean).join(', ');
+  // A quick answer may miss what's only in the project files: offer the search.
+  $('search-project').hidden = !(canSearch && state.lastAsk);
 }
 
 function showCardError(message) {
@@ -570,6 +775,11 @@ function answerHandler() {
       scheduleRender(turnText);
     } else if (event === 'tool') {
       $('card-activity').textContent = describeTool(data);
+    } else if (event === 'deep') {
+      // The quick answer didn't have it: the project search streams a new card.
+      turnText = '';
+      if (data.model) state.ask.model = data.model;
+      $('card-activity').textContent = 'Not in your notes or briefs. Searching the project…';
     } else if (event === 'done') {
       renderQueued = null;
       renderAnswer(data.text || turnText);
@@ -582,23 +792,27 @@ function answerHandler() {
   };
 }
 
-async function ask() {
+async function ask({ deep = false, again = null } = {}) {
   state.ask.controller?.abort();
-  const question = $('question').value.trim();
-  const whoId = $('who').value;
-  const person = state.people.find((p) => p.id === whoId) ?? null;
-  const useTranscript = $('use-transcript').checked;
-  const hint = $('hint').value.trim();
+  const question = again ? again.question : $('question').value.trim();
+  const whoId = again ? again.who : $('who').value;
+  const person = state.people.find((p) => p.id === whoId) ?? findPerson(whoId);
+  const useTranscript = again ? again.useTranscript : $('use-transcript').checked;
+  const hint = again ? again.hint : $('hint').value.trim();
+  // A question copied from captions keeps its caption correction.
+  const heard = again ? again.heard : Boolean(question) && question === state.heardQuestion;
   if (!question && !useTranscript) {
     showCardError('Type the question, or turn on "Use the transcript".');
     return;
   }
+  state.lastAsk = { question, who: whoId, useTranscript, hint, heard };
   const controller = new AbortController();
   state.ask = { controller, mode: 'manual', model: '' };
   startCard({ label: person ? `${person.name} asked` : 'Answering', question: question ? `“${question}”` : 'The latest question in the transcript' });
-  if (hint) $('card-activity').textContent = `Your angle: ${hint}`;
+  if (deep) $('card-activity').textContent = 'Searching the project…';
+  else if (hint) $('card-activity').textContent = `Your angle: ${hint}`;
   try {
-    await streamPost('/api/ask', { question, who: whoId, useTranscript, hint }, controller.signal, answerHandler());
+    await streamPost('/api/ask', { question, who: whoId, useTranscript, hint, heard, deep }, controller.signal, answerHandler());
   } catch (err) {
     if (err.name === 'AbortError') stoppedCard();
     else showCardError(err.message);
@@ -617,6 +831,7 @@ function onAutoAnswer(event, data) {
   if (event === 'start') {
     state.ask = { controller: null, mode: 'auto', model: data.model };
     state.lastAuto = { question: data.question ?? '', who: data.who ?? '' };
+    state.lastAsk = { question: data.question ?? '', who: data.who ?? '', useTranscript: true, hint: '', heard: true };
     startCard({ label: data.who ? `${data.who} asked` : 'Heard a question', question: data.question ? `“${data.question}”` : '' });
     autoHandle = answerHandler();
   }
@@ -641,9 +856,14 @@ $('question').addEventListener('keydown', (event) => {
 $('who').addEventListener('change', renderPeople);
 
 // Refine: ask the same question again with your angle. An automatic card's question is copied in first.
+$('search-project').addEventListener('click', () => {
+  if (state.lastAsk) ask({ deep: true, again: state.lastAsk });
+});
+
 $('refine').addEventListener('click', () => {
   if (state.lastAuto?.question && !$('question').value.trim()) {
     $('question').value = state.lastAuto.question;
+    state.heardQuestion = state.lastAuto.question;
     const person = findPerson(state.lastAuto.who);
     if (person) $('who').value = person.id;
   }
@@ -654,6 +874,28 @@ $('refine').addEventListener('click', () => {
     $('card-activity').textContent = 'Type your angle below, then press Enter.';
   }
 });
+
+// ---------------------------------------------------------------- talk share and the wrap-up nudge
+function renderTalk() {
+  const talk = state.live.talk;
+  const node = $('talk-share');
+  if (!talk || talk.myWords + talk.otherWords < 40) {
+    node.hidden = true;
+    return;
+  }
+  node.textContent = `You've said ${talk.myShare}% of the words. Longest stretch: ${talk.longestRun} words.`;
+  node.hidden = false;
+}
+
+function renderNudge({ kind, words }) {
+  const node = $('nudge');
+  if (kind === 'wrap-up') {
+    node.textContent = `Wrap up: about ${words} words without a pause. Land your point in one sentence, then ask "Does that answer it?"`;
+    node.hidden = false;
+  } else {
+    node.hidden = true;
+  }
+}
 
 function renderNotes() {
   const notes = state.live.notes ?? [];
@@ -1009,6 +1251,7 @@ function renderSettings() {
   $('auto-answer').checked = Boolean(s.autoAnswer);
   $('set-insights').checked = s.liveInsights !== false;
   $('set-every').value = s.insightsEverySeconds ?? 75;
+  $('set-speed').value = s.speed ?? 'balanced';
   for (const key of ['ask', 'insights', 'prep', 'debrief', 'digest']) fillModelSelect(`model-${key}`, s.models?.[key]);
 }
 
@@ -1096,6 +1339,7 @@ $('settings-save').addEventListener('click', async () => {
       autoAnswer: $('set-auto').checked,
       liveInsights: $('set-insights').checked,
       insightsEverySeconds: Number($('set-every').value),
+      speed: $('set-speed').value,
       models: Object.fromEntries(['ask', 'insights', 'prep', 'debrief', 'digest'].map((key) => [key, $(`model-${key}`).value])),
     });
     state.settings = settings;
@@ -1140,6 +1384,7 @@ function connectEvents() {
   on('status', (data) => {
     state.live.meeting = { ...state.live.meeting, ...data.meeting };
     state.live.extension = data.extension;
+    state.live.room = data.room ?? null;
     renderMeetingPill();
   });
   on('transcript', (data) => {
@@ -1148,8 +1393,10 @@ function connectEvents() {
     state.live.partials = data.partials;
     state.live.meeting.lines = (state.live.meeting.lines ?? 0) + data.lines.length;
     for (const line of [...data.lines, ...data.partials]) noteSpeaker(line.speaker, line.me);
+    if (data.talk) state.live.talk = data.talk;
     renderTranscript();
     renderRoom();
+    renderTalk();
     renderMeetingPill();
   });
   on('meeting', (data) => {
@@ -1157,9 +1404,13 @@ function connectEvents() {
     state.live.partials = [];
     state.live.insights = null;
     state.live.notes = [];
+    state.live.talk = data.status.talk ?? null;
     renderNotes();
+    renderTalk();
+    renderNudge({ kind: 'clear' });
     state.live.meeting = data.status.meeting;
     state.live.extension = data.status.extension;
+    state.live.room = data.status.room ?? null;
     state.newcomers.clear();
     state.prepPicked = null;
     if (data.archived) $('add-status').textContent = `Saved the previous meeting to ${data.archived}.`;
@@ -1184,7 +1435,8 @@ function connectEvents() {
   on('insights-error', (data) => {
     $('read-status').textContent = `Live read failed: ${data.message}`;
   });
-  for (const name of ['start', 'turn', 'text', 'tool', 'done', 'error', 'cancelled']) on(`ask-${name}`, (data) => onAutoAnswer(name, data));
+  for (const name of ['start', 'turn', 'text', 'tool', 'deep', 'done', 'error', 'cancelled']) on(`ask-${name}`, (data) => onAutoAnswer(name, data));
+  on('nudge', (data) => renderNudge(data));
   on('people-changed', () => {
     refreshPeople().then(renderAllPeople, () => {});
   });
@@ -1230,6 +1482,7 @@ async function start() {
     renderAllPeople();
     renderTranscript();
     renderNotes();
+    renderTalk();
     renderSettings();
     renderProjectPill();
     renderMeetingPill();

@@ -11,6 +11,7 @@
   if (globalThis.StakeholderCaptions) return;
 
   const IDLE_MS = 2500;
+  const QUESTION_IDLE_MS = 1200; // a line ending in "?" is closed sooner, so its answer starts sooner
 
   function normalizeText(text) {
     return String(text ?? '').replace(/\s+/g, ' ').trim();
@@ -28,7 +29,7 @@
    * update(key, speaker, text, element) on every scan; tick() closes idle utterances; flush() closes all.
    * emit({ id, speaker, text, final }) receives partial and final utterances.
    */
-  function createTracker({ emit, idleMs = IDLE_MS, now = () => Date.now() }) {
+  function createTracker({ emit, idleMs = IDLE_MS, questionIdleMs = QUESTION_IDLE_MS, now = () => Date.now() }) {
     const entries = new Map();
 
     function finalize(key, entry) {
@@ -73,7 +74,8 @@
         const t = now();
         for (const [key, entry] of entries) {
           const gone = entry.element && entry.element.isConnected === false;
-          if ((gone || t - entry.lastChange >= idleMs) && tail(entry.text, entry.committed)) finalize(key, entry);
+          const limit = /[?？]\s*$/.test(entry.text) ? questionIdleMs : idleMs;
+          if ((gone || t - entry.lastChange >= limit) && tail(entry.text, entry.committed)) finalize(key, entry);
           if (gone) entries.delete(key);
         }
       },
@@ -225,5 +227,5 @@
   const textOf = (el) => normalizeText(el?.textContent);
   const insideControls = (el) => Boolean(el.closest('button, [role="button"], [role="menu"], [role="listbox"], [role="dialog"], [aria-hidden="true"]'));
 
-  globalThis.StakeholderCaptions = { createTracker, createSender, start, tail, normalizeText, textOf, insideControls, version: '0.2.0' };
+  globalThis.StakeholderCaptions = { createTracker, createSender, start, tail, normalizeText, textOf, insideControls, version: '0.3.0' };
 })();

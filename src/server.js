@@ -16,6 +16,7 @@ const CSS = 'text/css; charset=utf-8';
 const HTML = 'text/html; charset=utf-8';
 const STATIC = {
   '/app.js': ['ui/app.js', JS],
+  '/card.js': ['ui/card.js', JS],
   '/style.css': ['ui/style.css', CSS],
   '/favicon.svg': ['ui/favicon.svg', 'image/svg+xml'],
 };
@@ -164,7 +165,7 @@ export async function startServer({ workspace, port = 4317, host = '127.0.0.1', 
         version: VERSION,
         workspace: path.basename(copilot.workspace),
         project: project?.name ?? null,
-        meeting: copilot.live.status().meeting,
+        meeting: (({ key, ...meeting }) => meeting)(copilot.live.status().meeting), // the meeting link stays private
       });
     }
     if (route === 'POST /api/ingest') {
@@ -203,7 +204,7 @@ export async function startServer({ workspace, port = 4317, host = '127.0.0.1', 
       }
       case 'POST /api/ask': {
         const body = await readJson(req);
-        const plan = await copilot.planAsk({ question: text(body.question, 2000), who: text(body.who, 120), useTranscript: body.useTranscript !== false, hint: text(body.hint, 1000) });
+        const plan = await copilot.planAsk({ question: text(body.question, 2000), who: text(body.who, 120), useTranscript: body.useTranscript !== false, hint: text(body.hint, 1000), deep: body.deep === true, heard: body.heard === true });
         return streamJob(res, (emit) => copilot.runAsk(plan, emit), () => copilot.stopAsk());
       }
       case 'POST /api/ask/stop':
