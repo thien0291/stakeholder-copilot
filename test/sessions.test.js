@@ -55,6 +55,14 @@ test('your angle and notes reach the answer prompt as your own view', () => {
   assert.match(input, /## My standing notes[^\n]*\n- I prefer weekly status/);
 });
 
+test('questions from captions are corrected first and shown as "Heard as"', () => {
+  const heard = buildAskInput({ skill: 's', question: 'có gì cần edules giúp không', heard: true, today: '2026-12-12' });
+  assert.match(heard, /mishear words/);
+  assert.match(heard, /\*\*Heard as:\*\*/);
+  const typed = buildAskInput({ skill: 's', question: 'budget?', today: '2026-12-12' });
+  assert.ok(!typed.includes('mishear'), 'a typed question needs no correction');
+});
+
 test('"#" right after the colon is a comment, not a value', () => {
   assert.deepEqual(parseFrontMatter('---\ndetail_level:     # headline | summary\n---\n').data.detail_level, []);
 });

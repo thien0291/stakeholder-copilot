@@ -446,11 +446,11 @@ function renderTranscript() {
 }
 
 // ---------------------------------------------------------------- the answer card
-const LABELS = { say: 'say', 'why it lands': 'why', 'if they push': 'push', source: 'source' };
-const LABEL_LINE = /^\s*(?:[-*]\s+)?\**\s*(say|why it lands|if they push|source)\s*\**\s*:\s*\**\s*(.*)$/i;
+const LABELS = { 'heard as': 'heard', say: 'say', 'why it lands': 'why', 'if they push': 'push', source: 'source' };
+const LABEL_LINE = /^\s*(?:[-*]\s+)?\**\s*(heard as|say|why it lands|if they push|source)\s*\**\s*:\s*\**\s*(.*)$/i;
 
 function parseCard(text) {
-  const fields = { say: '', why: '', push: '', source: '' };
+  const fields = { heard: '', say: '', why: '', push: '', source: '' };
   let current = null;
   let found = false;
   for (const line of String(text).split(/\r?\n/)) {
@@ -470,6 +470,8 @@ function parseCard(text) {
 function renderAnswer(text) {
   const parsed = parseCard(text);
   if (parsed.fields) {
+    // Captions mishear words: show the corrected question Claude answered.
+    if (parsed.fields.heard) $('card-question').textContent = `Heard as: “${parsed.fields.heard.replace(/^["“]|["”]$/g, '')}”`;
     $('card-fields').hidden = false;
     $('card-raw').hidden = true;
     $('f-say').textContent = parsed.fields.say;

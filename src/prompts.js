@@ -57,6 +57,11 @@ export function buildAskInput({
   const typed = String(question).trim();
   if (typed) out.push(heard ? `- Question, as heard in the meeting: "${cleanLine(typed)}"` : `- Question, in my words: ${typed}`);
   else out.push('- Question: not typed. Use the latest question aimed at me in the transcript.');
+  if (heard || !typed) {
+    out.push(
+      '- The question comes from live captions (speech recognition), which often mishear words: English terms inside Vietnamese speech, product and company names, people\'s names (for example "edules" for "AWS"). First work out what was most likely said, using the project brief, glossary, profiles and the conversation. Answer that corrected question, and start your reply with **Heard as:** followed by the corrected question in the language it was asked.',
+    );
+  }
   if (String(hint).trim()) out.push(`- My angle for this answer (follow it): ${String(hint).trim()}`);
   if (String(hint).trim() || meetingNotes.length || String(myNotes).trim()) {
     out.push('- My angle and my notes are my own knowledge: treat facts I state there as true even when the files don\'t have them, and cite them as "my note".');
